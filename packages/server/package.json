@@ -1,0 +1,20 @@
+{
+  "name": "@missy/server",
+  "private": true,
+  "version": "0.1.0",
+  "description": "missy serve — static host for the PWA bundle + transparent reverse proxy to the MemoGarden API",
+  "type": "module",
+  "main": "dist/serve.js",
+  "bin": {
+    "missy": "dist/bin/missy.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "vitest": "^5.0.4"
+  }
+}

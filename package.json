@@ -1,0 +1,23 @@
+{
+  "name": "memogarden-missy",
+  "private": true,
+  "version": "0.1.0",
+  "description": "missy — chat-log viewer PWA on MemoGarden (ConversationLog + Message records)",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @missy/server && npm run build -w @missy/web",
+    "test": "npm run test -w @missy/server && npm run test -w @missy/web",
+    "missy": "node packages/server/dist/bin/missy.js",
+    "web:dev": "npm run dev -w @missy/web"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "^5"
+  }
+}

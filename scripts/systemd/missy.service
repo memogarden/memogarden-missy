@@ -1,0 +1,14 @@
+[Unit]
+Description=missy — chat-log viewer PWA server on MemoGarden
+After=network-online.target
+
+[Service]
+# Runs the workspace-built server via the ~/.local/bin wrapper. Zero
+# credentials server-side — the proxy is a dumb pipe; the operator JWT lives
+# in the browser and rides every proxied request (artilab precedent).
+ExecStart=%h/.local/bin/missy serve --port 7431
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
