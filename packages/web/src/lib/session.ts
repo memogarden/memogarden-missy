@@ -65,11 +65,12 @@ export function looksLikeAuthRedirect(
 
 /** Cloudflare Access login for this deployment: the APP-domain login page,
  *  which renders credentialless (the edge fills the short-lived meta param
- *  itself). Going here DIRECTLY never touches the service worker, so it works
- *  even when the SW can't pass a dead navigation through. Keep in sync with
- *  ACCESS_LOGIN in public/sw.js (guard test: test/access-login-sync.test.ts). */
+ *  itself). The user only ever goes here by CHOICE — the session-expired
+ *  banner links it; the app never auto-navigates. Keep in sync with
+ *  ACCESS_LOGIN in public/sw.js. PLACEHOLDER kid= until the Access app
+ *  exists — replace BOTH with the real kid= from that app. */
 export const ACCESS_LOGIN_URL =
-  'https://missy.ngjunsiang.me/cdn-cgi/access/login/missy.ngjunsiang.me?kid=1dd97ff0a1e349af2adcdb5a184a55dd2584a2b1d537cf85d8f425879f8ff7c7&redirect_url=%2F'
+  'https://missy.ngjunsiang.me/cdn-cgi/access/login/missy.ngjunsiang.me?kid=43866c67e405980ef9be0df5330c4d5285e9b46bef14212250f4f514038b331a&redirect_url=%2F'
 
 /** One shared probe — N failing queries must not fire N probes. */
 let probing: Promise<SessionProbeState> | null = null
