@@ -96,7 +96,13 @@ function fakeMemo() {
           return json(200, { ok: true, result: { results: MESSAGES, total: MESSAGES.length } })
         }
         if (op.op === 'query' && op.target_type === 'entity' && op.type === 'ConversationLog') {
-          return json(200, { ok: true, result: { results: [log1] } })
+          if (op.filters?.chat) {
+            const found = [log1, log2].find((l) => l.data.chat === op.filters.chat)
+            return json(200, { ok: true, result: { results: found ? [found] : [] } })
+          }
+          const start = op.start_index ?? 0
+          const page = [log1, log2].slice(start, start + (op.count ?? 100))
+          return json(200, { ok: true, result: { results: page, total: 2 } })
         }
         if (op.op === 'get') {
           const target = String(op.target ?? '')
@@ -198,7 +204,7 @@ try {
     await page.waitForSelector('.log-row:has-text("Garden Chat")', { timeout: 15_000 })
     await page.waitForSelector('.log-row:has-text("NYJC Choir")', { timeout: 15_000 })
     const count = await page.textContent('.list-header .count')
-    if (!count.includes('2 of 2')) throw new Error(`count line: ${count}`)
+    if (!count.includes('2 records')) throw new Error(`count line: ${count}`)
   })
 
   // 4 — the thread
@@ -225,9 +231,13 @@ try {
     await page.hover('.msg[data-uuid="soil_m4"]')
     await page.click('.msg[data-uuid="soil_m4"] >> text=Details')
     await page.waitForSelector('.meta-dialog', { timeout: 10_000 })
+    // the inspector fetch resolves after the dialog opens — wait for its rows
+    await page.waitForFunction(
+      () => document.querySelector('.meta-dialog')?.textContent.includes('notebook.jpg'),
+      { timeout: 10_000 },
+    )
     const text = await page.textContent('.meta-dialog')
     if (!text.includes('soil_m4')) throw new Error('uuid row missing')
-    if (!text.includes('notebook.jpg')) throw new Error('inspector File family missing')
     await page.click('.meta-dialog-head button:has-text("Close")')
     await page.waitForSelector('.meta-dialog', { state: 'detached', timeout: 10_000 })
   })

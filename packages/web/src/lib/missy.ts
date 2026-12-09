@@ -91,11 +91,40 @@ export interface SearchHit {
 
 /** triage list — ConversationLog entities only (skips the Soil facts scan;
  *  the exact query the retired console Chats tab used). */
-export async function listLogs(limit = 500): Promise<{ logs: ConversationLog[]; total: number }> {
+export async function listLogsViaTriage(limit = 500): Promise<{ logs: ConversationLog[]; total: number }> {
   const body = await api<{ entities?: ConversationLog[]; total_entities?: number }>(
     `/api/v1/triage?entity_type=ConversationLog&limit=${limit}&sort=recent`,
   )
   return { logs: body.entities ?? [], total: body.total_entities ?? 0 }
+}
+
+interface EntityQueryResult {
+  results?: ConversationLog[]
+  total?: number
+}
+
+/** The full ConversationLog universe (live rows only), newest capture first.
+ *  NOT the triage queue — classified chats have left that queue, so it reads
+ *  empty (live-verified 12-09); a viewer needs the whole universe. Pages the
+ *  /mg entity query (max 100/page) until the total is covered. */
+export async function listLogs(hardCap = 1000): Promise<{ logs: ConversationLog[]; total: number }> {
+  const pageSize = 100
+  const logs: ConversationLog[] = []
+  let total = 0
+  for (let start = 0; start < hardCap; start += pageSize) {
+    const result = await mg<EntityQueryResult>({
+      op: 'query',
+      target_type: 'entity',
+      type: 'ConversationLog',
+      count: pageSize,
+      start_index: start,
+    })
+    total = result.total ?? total
+    const page = result.results ?? []
+    logs.push(...page)
+    if (page.length < pageSize) break
+  }
+  return { logs, total: total || logs.length }
 }
 
 /** All live Message facts of one chat, capture order (realized_at asc — the
@@ -153,7 +182,9 @@ export async function itemInspect(uuid: string): Promise<ItemInspector> {
 }
 
 /** FTS search over message bodies (BM25; scope-enforced pre-match upstream).
- *  No server snippets — rows carry full data; the excerpt is client-side. */
+ *  No server snippets — rows carry full data; the excerpt is client-side.
+ *  The upstream fact search spans ALL fact types (Emails, Files, …); missy
+ *  is the chat-log viewer, so non-Message hits are filtered out here. */
 export async function searchMessages(query: string, limit = 50): Promise<SearchHit[]> {
   const result = await mg<{ results?: SearchHit[]; count?: number }>({
     op: 'search',
@@ -164,7 +195,7 @@ export async function searchMessages(query: string, limit = 50): Promise<SearchH
     strategy: 'lexical',
     limit,
   })
-  return result.results ?? []
+  return (result.results ?? []).filter((hit) => hit.type === 'Message')
 }
 
 /* ---------------- display helpers (pure, unit-tested) ---------------- */

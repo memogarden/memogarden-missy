@@ -14,7 +14,7 @@ export function SearchResults(props: {
   onBack: () => void
 }) {
   return (
-    <div className="list-pane">
+    <div className="pane-list">
       <header className="list-header">
         <button className="text-btn back" onClick={props.onBack} aria-label="Back to conversations">
           ←

@@ -7,6 +7,7 @@ import {
   isTombstone,
   itemInspect,
   listLogs,
+  listLogsViaTriage,
   listMessages,
   searchMessages,
   senderOf,
@@ -35,13 +36,29 @@ afterEach(() => {
 })
 
 describe('listLogs', () => {
-  it('calls the triage endpoint with the ConversationLog filter and maps the payload', async () => {
+  it('pages the /mg entity query until the universe is covered', async () => {
+    const fetchMock = vi.fn((url, opts) => {
+      const payload = JSON.parse(opts.body)
+      const start = payload.start_index
+      const page = start === 0 ? [1, 2].map((i) => ({ uuid: `core_c${i}`, data: { title: `Chat ${i}` } })) : []
+      return Promise.resolve(jsonResponse({ ok: true, result: { results: page, total: 2 } }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { logs, total } = await listLogs()
+    const first = JSON.parse(fetchMock.mock.calls[0]?.[1].body)
+    expect(first).toMatchObject({ op: 'query', target_type: 'entity', type: 'ConversationLog', count: 100, start_index: 0 })
+    expect(total).toBe(2)
+    expect(logs.map((l) => l.data.title)).toEqual(['Chat 1', 'Chat 2'])
+  })
+
+  it('keeps the triage lane available for reference (retired Chats-tab query)', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({ entities: [{ uuid: 'core_c1', data: { title: 'Chat' } }], total_entities: 397 }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const { logs, total } = await listLogs()
+    const { logs, total } = await listLogsViaTriage()
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/triage?entity_type=ConversationLog&limit=500&sort=recent',
       expect.objectContaining({}),
@@ -113,15 +130,25 @@ describe('getMessage / findLogByChat / itemInspect / searchMessages', () => {
     expect(insp.item.type).toBe('Message')
   })
 
-  it('searches message bodies with the lexical strategy', async () => {
+  it('searches message bodies with the lexical strategy and keeps Message hits only', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      jsonResponse({ ok: true, result: { results: [{ kind: 'fact', uuid: 'soil_m1', type: 'Message', data: { body: 'hello' } }], count: 1 } }),
+      jsonResponse({
+        ok: true,
+        result: {
+          results: [
+            { kind: 'fact', uuid: 'soil_m1', type: 'Message', data: { body: 'hello' } },
+            { kind: 'fact', uuid: 'soil_e1', type: 'Email', data: { subject: 'hello' } },
+            { kind: 'fact', uuid: 'soil_m2', type: 'Message', data: { body: 'hello again' } },
+          ],
+          count: 3,
+        },
+      }),
     )
     vi.stubGlobal('fetch', fetchMock)
     const hits = await searchMessages('hello')
     const payload = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)
     expect(payload).toMatchObject({ op: 'search', strategy: 'lexical', coverage: 'content', target_type: 'fact' })
-    expect(hits).toHaveLength(1)
+    expect(hits.map((h) => h.uuid)).toEqual(['soil_m1', 'soil_m2'])
   })
 })
 

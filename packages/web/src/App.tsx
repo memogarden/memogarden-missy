@@ -68,7 +68,7 @@ export default function App() {
 
   if (!user) return <Login onLogin={setUser} />
 
-  const view = route.view === 'list' ? 'list' : 'content'
+  const view = route.view === 'list' ? 'list' : route.view === 'search' ? 'search' : 'content'
 
   return (
     <div className="app" data-view={view}>

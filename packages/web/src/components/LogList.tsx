@@ -23,15 +23,13 @@ export function LogList(props: {
   }
 
   return (
-    <div className="list-pane">
+    <div className="pane-list">
       <header className="list-header">
         <h1>
           Conversations{' '}
-          {props.total > 0 && (
-            <span className="count muted small">
-              {props.logs.length} of {props.total}
-            </span>
-          )}
+          <span className="count muted small">
+            {props.logs.length === props.total ? `${props.total} records` : `${props.logs.length} of ${props.total}`}
+          </span>
         </h1>
         <form className="search-form" role="search" onSubmit={submit}>
           <label className="small muted search-label" htmlFor="log-search">

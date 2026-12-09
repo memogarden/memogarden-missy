@@ -211,6 +211,7 @@ button {
 }
 
 .topbar {
+  grid-column: 1 / -1;
   grid-row: 1;
   position: sticky;
   top: 0;
@@ -235,6 +236,7 @@ button {
 }
 
 .session-banner {
+  grid-column: 1 / -1;
   grid-row: 2;
   padding: 8px 16px;
   background: var(--panel);
@@ -247,40 +249,47 @@ button {
 }
 
 .pane-list {
+  grid-column: 1;
   grid-row: 3;
   min-height: 0;
   overflow-y: auto;
 }
 
-.pane-content {
+/* The transcript pane — spans the full content row (drill-in v1; a
+ * simultaneous desktop list+thread split is a v1.1 candidate). */
+.thread-pane {
+  grid-column: 1 / -1;
   grid-row: 3;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* phone: exactly one pane visible */
-.app[data-view='list'] .pane-content {
-  display: none;
-}
-
+/* phone: exactly one pane visible — the list hides once a thread is open.
+ * The search view keeps its own data-view so its .pane-list stays visible. */
 .app[data-view='content'] .pane-list {
   display: none;
 }
 
-/* desktop: both panes */
+/* desktop: list column + full-width content pane; the search view claims the
+ * whole row instead of the narrow list column */
 @media (min-width: 820px) {
   .app {
     grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
   }
 
   .pane-list {
+    grid-column: 1;
     border-right: 1px solid var(--line);
   }
 
-  .app[data-view='list'] .pane-content,
   .app[data-view='content'] .pane-list {
     display: flex;
+  }
+
+  .app[data-view='search'] .pane-list {
+    grid-column: 1 / -1;
+    border-right: none;
   }
 }
 
@@ -292,6 +301,11 @@ button {
 }
 
 @media (min-width: 820px) {
+  .content-empty {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
   .app[data-view='list'] .content-empty {
     display: flex;
   }
