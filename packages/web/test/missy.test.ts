@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   dayLabelOf,
   excerptAround,
+  fetchCapturedCounts,
   findLogByChat,
   getMessage,
   isTombstone,
   itemInspect,
-  listLogs,
   listLogsViaTriage,
+  listLogs,
   listMessages,
   searchMessages,
   senderOf,
@@ -149,6 +150,39 @@ describe('getMessage / findLogByChat / itemInspect / searchMessages', () => {
     const payload = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)
     expect(payload).toMatchObject({ op: 'search', strategy: 'lexical', coverage: 'content', target_type: 'fact' })
     expect(hits.map((h) => h.uuid)).toEqual(['soil_m1', 'soil_m2'])
+  })
+})
+
+describe('fetchCapturedCounts', () => {
+  it('pages all Message facts into a per-chat count map and caches per tab', async () => {
+    sessionStorage.clear()
+    // 101 rows over two faithful pages (server honors the requested count):
+    // 99 in 'Garden Chat' + 2 in 'Other Chat'.
+    const all = [
+      ...Array.from({ length: 99 }, (_, i) => fact({ uuid: `g${i}` })),
+      fact({ uuid: 'o1', data: { sender: 'Noor', channel: 'Other Chat' }, metadata: { wa_chat_jid: 'Other Chat' } }),
+      fact({ uuid: 'o2', data: { sender: 'Noor', channel: 'Other Chat' }, metadata: { wa_chat_jid: 'Other Chat' } }),
+    ]
+    const fetchMock = vi.fn((url, opts) => {
+      const payload = JSON.parse(opts.body)
+      const start = payload.start_index ?? 0
+      const count = payload.count ?? 100
+      const results = all.slice(start, start + count)
+      return Promise.resolve(jsonResponse({ ok: true, result: { results, total: all.length } }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const counts = await fetchCapturedCounts()
+    expect(fetchMock.mock.calls).toHaveLength(2) // 100 + 1
+    expect(counts.get('Garden Chat')).toBe(99)
+    expect(counts.get('Other Chat')).toBe(2)
+    expect(counts.get('missing')).toBeUndefined()
+    // second call serves from sessionStorage without any fetch
+    const before = fetchMock.mock.calls.length
+    const again = await fetchCapturedCounts()
+    expect(fetchMock.mock.calls.length).toBe(before)
+    expect(again.get('Garden Chat')).toBe(99)
+    sessionStorage.clear()
   })
 })
 

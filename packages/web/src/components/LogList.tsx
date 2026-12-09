@@ -4,13 +4,16 @@ import type { ConversationLog } from '../lib/missy.js'
 import { logUrl } from '../lib/paths.js'
 
 /** Conversation-log list — the landing view. No dashboard (handbook §1.9):
- *  land on the working list. Rows carry title + type/source chips; the
- *  search box rides in the header. */
+ *  land on the working list. Rows carry title + type/source chips; chats
+ *  with captured messages get a `N captured` chip (most chats have none —
+ *  the provider drains only capture-session chats), and the search box rides
+ *  in the header. */
 export function LogList(props: {
   logs: ConversationLog[]
   total: number
   loading: boolean
   error: string | null
+  capturedCounts?: Map<string, number> | null
   onOpen: (url: string) => void
   onSearch: (q: string) => void
 }) {
@@ -63,6 +66,8 @@ export function LogList(props: {
       <ul className="log-list">
         {props.logs.map((log) => {
           const title = log.data.title || log.data.chat || log.uuid
+          const joinKey = log.data.chat || log.data.title || ''
+          const captured = props.capturedCounts?.get(joinKey) ?? 0
           return (
             <li key={log.uuid}>
               <button
@@ -74,6 +79,7 @@ export function LogList(props: {
                 <span className="log-meta small muted">
                   {log.data.chat_type && <span className="chip">{log.data.chat_type}</span>}
                   {log.data.source && <span className="chip">{log.data.source}</span>}
+                  {captured > 0 && <span className="chip captured">{captured} captured</span>}
                 </span>
               </button>
             </li>

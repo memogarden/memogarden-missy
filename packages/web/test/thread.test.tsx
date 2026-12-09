@@ -90,7 +90,7 @@ describe('Thread', () => {
 
   it('states the truth on empty and shows the visible message count when truncated', () => {
     const { rerender } = render(<Thread {...baseProps} />)
-    screen.getByText('No messages recorded for this conversation yet.')
+    screen.getByText(/No messages captured for this conversation yet/)
     rerender(
       <Thread
         {...baseProps}

@@ -198,6 +198,49 @@ export async function searchMessages(query: string, limit = 50): Promise<SearchH
   return (result.results ?? []).filter((hit) => hit.type === 'Message')
 }
 
+/** Map of chat join key → captured live-message count, over ALL Message
+ *  facts. The corpus reality (2026-12-09): only ~55 of ~395 whatsapp chats
+ *  have captured messages — the provider drains only chats opened in a
+ *  capture session — so the list badges which chats actually have records
+ *  instead of letting every row look broken. Pages the /mg query (100/page).
+ *  Cached per tab in sessionStorage: the corpus moves slowly; chips appear
+ *  when the fetch lands, never blocking the list paint. */
+export async function fetchCapturedCounts(): Promise<Map<string, number>> {
+  try {
+    const cached = sessionStorage.getItem('missy-captured-counts')
+    if (cached) {
+      const obj = JSON.parse(cached) as Record<string, number>
+      return new Map(Object.entries(obj))
+    }
+  } catch {
+    /* private mode — fetch without caching */
+  }
+  const counts = new Map<string, number>()
+  const pageSize = 100
+  let total = Infinity
+  for (let start = 0; start < total; start += pageSize) {
+    const result = await mg<{ results?: MessageFact[]; total?: number }>({
+      op: 'query',
+      target_type: 'fact',
+      type: 'Message',
+      count: pageSize,
+      start_index: start,
+    })
+    total = result.total ?? start
+    for (const m of result.results ?? []) {
+      const key = m.metadata?.wa_chat_jid ?? m.data?.channel
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    if ((result.results?.length ?? 0) < pageSize) break
+  }
+  try {
+    sessionStorage.setItem('missy-captured-counts', JSON.stringify(Object.fromEntries(counts)))
+  } catch {
+    /* ignore */
+  }
+  return counts
+}
+
 /* ---------------- display helpers (pure, unit-tested) ---------------- */
 
 /** Sender label for a message row. */

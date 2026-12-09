@@ -115,7 +115,10 @@ export function Thread(props: {
       )}
       {props.loading && !props.error && <p className="pane-status">Loading messages…</p>}
       {!props.loading && !props.error && props.messages.length === 0 && (
-        <p className="pane-status">No messages recorded for this conversation yet.</p>
+        <p className="pane-status">
+          No messages captured for this conversation yet — the WhatsApp capture drains only chats
+          opened in a capture session, so most chats have no history in the garden yet.
+        </p>
       )}
 
       <div className="thread-scroll">

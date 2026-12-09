@@ -137,6 +137,12 @@ button {
   color: var(--ink-soft);
 }
 
+/* the informative minority: chats that actually have captured records */
+.chip.captured {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .pane-status {
   padding: 16px;
   color: var(--ink-soft);

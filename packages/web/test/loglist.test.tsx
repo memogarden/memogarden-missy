@@ -25,7 +25,13 @@ describe('LogList', () => {
     screen.getByText('direct')
     screen.getByText('group')
     screen.getAllByText('whatsapp')
-    screen.getByText('2 of 397') // the count line
+    screen.getByText('2 of 397') // the count line (truncated universe)
+  })
+
+  it('badges chats that have captured messages', () => {
+    render(<LogList {...baseProps} capturedCounts={new Map([['Garden Chat', 16]])} />)
+    screen.getByText('16 captured')
+    expect(screen.queryByText('captured')).toBeNull() // un-captured chats get no chip
   })
 
   it('opens the linked record on click', () => {

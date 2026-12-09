@@ -4,7 +4,7 @@ import { Login } from './components/Login.js'
 import { LogList } from './components/LogList.js'
 import { SearchResults } from './components/SearchResults.js'
 import { Thread } from './components/Thread.js'
-import { findLogByChat, getLog, getMessage, listLogs, listMessages, searchMessages, type ConversationLog } from './lib/missy.js'
+import { fetchCapturedCounts, findLogByChat, getLog, getMessage, listLogs, listMessages, searchMessages, type ConversationLog } from './lib/missy.js'
 import { parseRoute, searchUrl, type Route } from './lib/paths.js'
 import { setSessionExpiredHandler } from './lib/session.js'
 import { getUser, isLoggedIn, logout, type AuthUser } from './lib/api.js'
@@ -126,12 +126,23 @@ export default function App() {
 
 function ListRoute(props: { onOpen: (url: string) => void; onSearch: (q: string) => void }) {
   const query = useQuery({ queryKey: ['logs'], queryFn: () => listLogs() })
+  // Which chats actually have captured records (only ~1 in 7 do — the
+  // provider drains capture-session chats). Non-blocking: the list paints
+  // first, chips land when the page-walk finishes (sessionStorage-cached).
+  const captured = useQuery({
+    queryKey: ['capturedChats'],
+    queryFn: fetchCapturedCounts,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: 1,
+  })
   return (
     <LogList
       logs={query.data?.logs ?? []}
       total={query.data?.total ?? 0}
       loading={query.isPending}
       error={query.error ? statusError(query.error) : null}
+      capturedCounts={captured.data ?? null}
       onOpen={props.onOpen}
       onSearch={props.onSearch}
     />
