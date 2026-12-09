@@ -1,13 +1,65 @@
-import { useCallback, useState } from 'react'
-import { getUser, isLoggedIn, logout, type AuthUser } from './lib/api'
-import { Login } from './components/Login'
+import { useCallback, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Login } from './components/Login.js'
+import { LogList } from './components/LogList.js'
+import { SearchResults } from './components/SearchResults.js'
+import { Thread } from './components/Thread.js'
+import { findLogByChat, getLog, getMessage, listLogs, listMessages, searchMessages, type ConversationLog } from './lib/missy.js'
+import { parseRoute, searchUrl, type Route } from './lib/paths.js'
+import { setSessionExpiredHandler } from './lib/session.js'
+import { getUser, isLoggedIn, logout, type AuthUser } from './lib/api.js'
 
-/** missy shell — console-style login gate, then the viewer. Views (log list,
- *  thread transcript, message permalinks) live in components/ and mount here
- *  under a tiny hand-rolled router (location.pathname is the state carrier —
- *  deep links must survive refresh). */
+/** URL is the state carrier — derive the view from location on every pop. */
+function currentRoute(): Route {
+  return parseRoute(window.location.pathname, window.location.search)
+}
+
+function statusError(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(() => (isLoggedIn() ? getUser() : null))
+  const [route, setRoute] = useState<Route>(currentRoute)
+  const [sessionDead, setSessionDead] = useState(false)
+  const [theme, setTheme] = useState<'light' | 'dark' | null>(() => {
+    try {
+      const v = localStorage.getItem('theme')
+      return v === 'light' || v === 'dark' ? v : null
+    } catch {
+      return null
+    }
+  })
+
+  useEffect(() => {
+    const onPop = () => setRoute(currentRoute())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Dead Access session → the API layer raises this; banner (never auto-
+  // redirect). The shared probe clears it automatically once /health is alive.
+  useEffect(() => {
+    setSessionExpiredHandler((dead) => setSessionDead(dead))
+    return () => setSessionExpiredHandler(null)
+  }, [])
+
+  // Theme: system by default, visible toggle persists an override (§1.3).
+  useEffect(() => {
+    try {
+      if (theme) localStorage.setItem('theme', theme)
+      else localStorage.removeItem('theme')
+    } catch {
+      /* private mode — session-only theme */
+    }
+    if (theme) document.documentElement.dataset.theme = theme
+    else delete document.documentElement.dataset.theme
+  }, [theme])
+
+  const navigate = useCallback((to: string) => {
+    window.history.pushState(null, '', to)
+    setRoute(currentRoute())
+  }, [])
 
   const onLogout = useCallback(() => {
     logout()
@@ -16,20 +68,175 @@ export default function App() {
 
   if (!user) return <Login onLogin={setUser} />
 
+  const view = route.view === 'list' ? 'list' : 'content'
+
   return (
-    <div className="app">
+    <div className="app" data-view={view}>
       <header className="topbar">
         <span className="brand-mark" aria-hidden>
           🌿
         </span>
         <span className="brand">missy</span>
+        <span className="topbar-spacer" />
+        <button
+          className="text-btn"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          aria-label="Toggle dark mode"
+        >
+          {theme === 'dark' || (theme === null && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+            ? '☀︎'
+            : '☾'}
+        </button>
         <button className="text-btn" onClick={onLogout}>
           Sign out
         </button>
       </header>
-      <main className="main">
-        <p className="muted">Records load here — list and thread views land next.</p>
-      </main>
+
+      {sessionDead && (
+        <div className="session-banner" role="status">
+          Session expired — sign in to Cloudflare Access, then reload.{' '}
+          <button className="text-btn" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      )}
+
+      {route.view === 'list' && <ListRoute onOpen={navigate} onSearch={(q) => navigate(searchUrl(q))} />}
+
+      {route.view === 'search' && (
+        <SearchRoute q={route.q} onOpen={navigate} onBack={() => navigate('/')} />
+      )}
+
+      {route.view === 'log' && (
+        <LogRoute uuid={route.uuid} onBack={() => navigate('/')} />
+      )}
+
+      {route.view === 'message' && (
+        <MessageRoute uuid={route.uuid} onBack={() => navigate('/')} />
+      )}
+
+      {route.view === 'list' && (
+        <div className="content-empty">
+          <p className="muted">Select a conversation record.</p>
+        </div>
+      )}
     </div>
   )
+}
+
+function ListRoute(props: { onOpen: (url: string) => void; onSearch: (q: string) => void }) {
+  const query = useQuery({ queryKey: ['logs'], queryFn: () => listLogs() })
+  return (
+    <LogList
+      logs={query.data?.logs ?? []}
+      total={query.data?.total ?? 0}
+      loading={query.isPending}
+      error={query.error ? statusError(query.error) : null}
+      onOpen={props.onOpen}
+      onSearch={props.onSearch}
+    />
+  )
+}
+
+function SearchRoute(props: { q: string; onOpen: (url: string) => void; onBack: () => void }) {
+  const query = useQuery({
+    queryKey: ['search', props.q],
+    queryFn: () => searchMessages(props.q),
+    enabled: props.q.trim() !== '',
+  })
+  return (
+    <SearchResults
+      q={props.q}
+      hits={query.data ?? []}
+      loading={query.isPending}
+      error={query.error ? statusError(query.error) : null}
+      onOpen={props.onOpen}
+      onBack={props.onBack}
+    />
+  )
+}
+
+function ThreadView(props: {
+  chatKey: string
+  log: ConversationLog | null
+  anchor?: string
+  onBack: () => void
+}) {
+  const query = useQuery({
+    queryKey: ['thread', props.chatKey],
+    queryFn: () => listMessages(props.chatKey),
+    enabled: props.chatKey !== '',
+  })
+  return (
+    <Thread
+      chatKey={props.chatKey}
+      log={props.log}
+      anchor={props.anchor}
+      loading={props.chatKey === '' || query.isPending}
+      error={query.error ? statusError(query.error) : null}
+      messages={query.data?.messages ?? []}
+      total={query.data?.total ?? 0}
+      onBack={props.onBack}
+    />
+  )
+}
+
+/** A record linked by its ConversationLog uuid. */
+function LogRoute(props: { uuid: string; onBack: () => void }) {
+  const logQuery = useQuery({ queryKey: ['log', props.uuid], queryFn: () => getLog(props.uuid) })
+
+  if (logQuery.isPending) return <div className="thread-pane"><p className="pane-status">Loading record…</p></div>
+  if (logQuery.error || !logQuery.data?.data) {
+    return (
+      <div className="thread-pane">
+        <p className="pane-status error" role="alert">
+          This conversation record could not be loaded — it may be out of scope or no longer live.{' '}
+          {logQuery.error ? statusError(logQuery.error) : ''}
+        </p>
+      </div>
+    )
+  }
+  const log = logQuery.data
+  const chatKey = log.data.chat || log.data.title || ''
+  if (!chatKey) {
+    return (
+      <div className="thread-pane">
+        <p className="pane-status">This record has no chat key — messages cannot be joined yet.</p>
+      </div>
+    )
+  }
+  return <ThreadView chatKey={chatKey} log={log} onBack={props.onBack} />
+}
+
+/** A record linked by its Message uuid — resolve forward to the thread and
+ *  anchor at the message (the deep-link contract for single records). */
+function MessageRoute(props: { uuid: string; onBack: () => void }) {
+  const msgQuery = useQuery({ queryKey: ['msg', props.uuid], queryFn: () => getMessage(props.uuid) })
+  const fact = msgQuery.data
+  const chatKey = fact?.metadata?.wa_chat_jid || fact?.data?.channel || ''
+  const logQuery = useQuery({
+    queryKey: ['logByChat', chatKey],
+    queryFn: () => findLogByChat(chatKey),
+    enabled: chatKey !== '',
+  })
+
+  if (msgQuery.isPending) return <div className="thread-pane"><p className="pane-status">Loading record…</p></div>
+  if (msgQuery.error || !fact) {
+    return (
+      <div className="thread-pane">
+        <p className="pane-status error" role="alert">
+          This message could not be loaded — it may be out of scope or superseded.{' '}
+          {msgQuery.error ? statusError(msgQuery.error) : ''}
+        </p>
+      </div>
+    )
+  }
+  if (!chatKey) {
+    return (
+      <div className="thread-pane">
+        <p className="pane-status">This message has no conversation association (empty stub record).</p>
+      </div>
+    )
+  }
+  return <ThreadView chatKey={chatKey} log={logQuery.data ?? null} anchor={props.uuid} onBack={props.onBack} />
 }
