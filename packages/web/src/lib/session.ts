@@ -67,10 +67,10 @@ export function looksLikeAuthRedirect(
  *  which renders credentialless (the edge fills the short-lived meta param
  *  itself). The user only ever goes here by CHOICE — the session-expired
  *  banner links it; the app never auto-navigates. Keep in sync with
- *  ACCESS_LOGIN in public/sw.js. PLACEHOLDER kid= until the Access app
- *  exists — replace BOTH with the real kid= from that app. */
+ *  ACCESS_LOGIN in public/sw.js. kid= = the missy Access app's aud
+ *  (app id 300d9259, created 2026-12-09). */
 export const ACCESS_LOGIN_URL =
-  'https://missy.ngjunsiang.me/cdn-cgi/access/login/missy.ngjunsiang.me?kid=43866c67e405980ef9be0df5330c4d5285e9b46bef14212250f4f514038b331a&redirect_url=%2F'
+  'https://missy.ngjunsiang.me/cdn-cgi/access/login/missy.ngjunsiang.me?kid=4d45bc0609216cccc4869e9f0fc46eca60cbedc079c33f4ba8f5a93f71499ba6&redirect_url=%2F'
 
 /** One shared probe — N failing queries must not fire N probes. */
 let probing: Promise<SessionProbeState> | null = null

@@ -57,9 +57,8 @@ const FALLBACK_SHELL = [
  *  /cdn-cgi/access/login/<host> renders the login page credentialless — the
  *  edge fills in the short-lived meta param itself. Keep in sync with
  *  ACCESS_LOGIN_URL in src/lib/session.ts.
- *  PLACEHOLDER kid= until the Access application exists (URL deploy slice) —
- *  replace BOTH this and session.ts with the real kid= from that app. */
-const ACCESS_LOGIN = 'https://missy.ngjunsiang.me/cdn-cgi/access/login/missy.ngjunsiang.me?kid=43866c67e405980ef9be0df5330c4d5285e9b46bef14212250f4f514038b331a&redirect_url=%2F'
+ *  kid= = the missy Access app's aud (app id 300d9259, created 2026-12-09). */
+const ACCESS_LOGIN = 'https://missy.ngjunsiang.me/cdn-cgi/access/login/missy.ngjunsiang.me?kid=4d45bc0609216cccc4869e9f0fc46eca60cbedc079c33f4ba8f5a93f71499ba6&redirect_url=%2F'
 
 const NAV_RACE_MS = 300
 
