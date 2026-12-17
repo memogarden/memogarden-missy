@@ -23,10 +23,27 @@ function statusError(e: unknown): string {
  *  — artilab's cadence. */
 const AUTH_REPROBE_MS = 5_000
 
+/** Conversation sidebar (shell directive): on thread views the conversation
+ *  list stays visible beside the transcript. Expanded by default on desktop
+ *  (≥820px — the same breakpoint as the CSS), collapsed by default on mobile
+ *  where an opened list overlays the thread as a drawer. The user's toggle
+ *  is view state only — it must NOT enter the URL (paths.ts stays the state
+ *  carrier) and is not persisted; media queries own the no-preference
+ *  default. matchMedia-less environments (jsdom) take the collapsed default;
+ *  real browsers always answer. */
+type SidebarPref = 'open' | 'closed'
+const DESKTOP_SIDEBAR_QUERY = '(min-width: 820px)'
+
+function viewportWantsSidebar(): boolean {
+  return window.matchMedia?.(DESKTOP_SIDEBAR_QUERY).matches === true
+}
+
 export default function App() {
   const queryClient = useQueryClient()
   const [route, setRoute] = useState<Route>(currentRoute)
   const [sessionExpired, setSessionExpired] = useState(false)
+  // null = no explicit preference yet — the viewport default applies (§ above)
+  const [sidebarPref, setSidebarPref] = useState<SidebarPref | null>(null)
   const [theme, setTheme] = useState<'light' | 'dark' | null>(() => {
     try {
       const v = localStorage.getItem('theme')
@@ -102,11 +119,46 @@ export default function App() {
     void logout().finally(() => void queryClient.invalidateQueries())
   }, [queryClient])
 
+  // Sidebar controls (thread views only). Effective state = the user's
+  // preference when set, else the viewport default; the toggle flips it,
+  // while backdrop dismissal / conversation selection reset to the default —
+  // closing a mobile drawer must not dictate a desktop collapse. The
+  // preference survives in-app navigation (session lifetime, not persisted).
+  const isThread = route.view === 'log' || route.view === 'message'
+  const sidebarOpen = sidebarPref ? sidebarPref === 'open' : isThread && viewportWantsSidebar()
+  const toggleSidebar = useCallback(() => {
+    setSidebarPref((sidebarPref ?? (viewportWantsSidebar() ? 'open' : 'closed')) === 'open' ? 'closed' : 'open')
+  }, [sidebarPref])
+  const dismissSidebar = useCallback(() => setSidebarPref(null), [])
+  const openFromSidebar = useCallback(
+    (url: string) => {
+      navigate(url)
+      setSidebarPref(null) // selecting a conversation closes the mobile drawer
+    },
+    [navigate],
+  )
+
   const view = route.view === 'list' ? 'list' : route.view === 'search' ? 'search' : 'content'
 
   return (
-    <div className="app" data-view={view}>
+    <div
+      className="app"
+      data-view={view}
+      data-sidebar={isThread && sidebarPref ? sidebarPref : undefined}
+    >
       <header className="topbar">
+        {isThread && (
+          <button
+            type="button"
+            className="text-btn sidebar-toggle"
+            onClick={toggleSidebar}
+            aria-expanded={sidebarOpen}
+            aria-controls="app-sidebar"
+            aria-label="Toggle conversation list"
+          >
+            ☰
+          </button>
+        )}
         <span className="brand-mark" aria-hidden>
           🌿
         </span>
@@ -133,25 +185,30 @@ export default function App() {
         </div>
       )}
 
-      {route.view === 'list' && <ListRoute onOpen={navigate} onSearch={(q) => navigate(searchUrl(q))} />}
+      {/* The conversation list IS the page on `/` and stays beside the
+        * transcript on thread views (two-pane desktop / drawer mobile); the
+        * search view keeps its own full-width behavior. */}
+      {(route.view === 'list' || isThread) && (
+        <ListRoute onOpen={isThread ? openFromSidebar : navigate} onSearch={(q) => navigate(searchUrl(q))} />
+      )}
 
       {route.view === 'search' && (
         <SearchRoute q={route.q} onOpen={navigate} onBack={() => navigate(APP_BASE)} />
       )}
 
-      {route.view === 'log' && (
-        <LogRoute uuid={route.uuid} onBack={() => navigate(APP_BASE)} />
-      )}
+      {route.view === 'log' && <LogRoute uuid={route.uuid} onBack={() => navigate(APP_BASE)} />}
 
-      {route.view === 'message' && (
-        <MessageRoute uuid={route.uuid} onBack={() => navigate(APP_BASE)} />
-      )}
+      {route.view === 'message' && <MessageRoute uuid={route.uuid} onBack={() => navigate(APP_BASE)} />}
 
       {route.view === 'list' && (
         <div className="content-empty">
           <p className="muted">Select a conversation record.</p>
         </div>
       )}
+
+      {/* Drawer dismissal surface — present on thread views, revealed by CSS
+        * only while the mobile drawer is open ([data-sidebar='open']). */}
+      {isThread && <div className="drawer-backdrop" onClick={dismissSidebar} aria-hidden="true" />}
     </div>
   )
 }

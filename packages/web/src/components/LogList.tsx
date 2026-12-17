@@ -26,7 +26,9 @@ export function LogList(props: {
   }
 
   return (
-    <div className="pane-list">
+    // id anchors the shell toggle's aria-controls; only one list mounts at a
+    // time (the routes are exclusive), so the id is unambiguous.
+    <div className="pane-list" id="app-sidebar">
       <header className="list-header">
         <h1>
           Conversations{' '}

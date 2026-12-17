@@ -225,7 +225,22 @@ button {
 /* --- shell layout -------------------------------------------------------
  * Phone-first: single column, drill-in navigation (list ↔ content).
  * ≥820px: two panes side by side — list column + transcript (handbook §1.5).
- * `data-view` on .app drives which pane a phone shows. */
+ * `data-view` on .app drives which pane a phone shows.
+ *
+ * Conversation sidebar (a thread is open = data-view 'content'): the list
+ * stays available beside the transcript. Defaults are viewport-driven by
+ * these media queries; the shell's `data-sidebar` attribute is set ONLY by
+ * the user's ☰ toggle (App.tsx) and overrides the default while set:
+ *
+ *   viewport   no attribute        data-sidebar='open'   data-sidebar='closed'
+ *   ≥820px     two-pane, list at   two-pane (same)       list hidden, thread
+ *              column 1, thread                          takes the full row
+ *              at column 2
+ *   <820px     list hidden         list = fixed drawer   list hidden
+ *              (thread full-width) over the thread +
+ *              + toggle reopens    backdrop; never
+ *                                  reflows the thread
+ */
 
 .app {
   display: grid;
@@ -248,6 +263,11 @@ button {
   padding-left: max(16px, env(safe-area-inset-left));
   background: var(--bg);
   border-bottom: 1px solid var(--line);
+}
+
+/* thread views only (App renders it conditionally); glyph button */
+.sidebar-toggle {
+  flex: none;
 }
 
 .brand {
@@ -279,8 +299,8 @@ button {
   overflow-y: auto;
 }
 
-/* The transcript pane — spans the full content row (drill-in v1; a
- * simultaneous desktop list+thread split is a v1.1 candidate). */
+/* The transcript pane — column 2 beside the list on desktop; full-row on
+ * phone or when the user collapses the sidebar. */
 .thread-pane {
   grid-column: 1 / -1;
   grid-row: 3;
@@ -289,14 +309,52 @@ button {
   flex-direction: column;
 }
 
-/* phone: exactly one pane visible — the list hides once a thread is open.
- * The search view keeps its own data-view so its .pane-list stays visible. */
+/* phone default: exactly one pane visible — the list hides once a thread is
+ * open (also the mobile 'closed' state; the ☰ toggle brings it back as the
+ * drawer below). The search view keeps its own data-view so its .pane-list
+ * stays visible. */
 .app[data-view='content'] .pane-list {
   display: none;
 }
 
-/* desktop: list column + full-width content pane; the search view claims the
- * whole row instead of the narrow list column */
+/* mobile drawer: an explicitly opened list overlays the thread as a fixed
+ * drawer — it must never push or reflow the transcript. */
+.app[data-view='content'][data-sidebar='open'] .pane-list {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(20rem, 85vw);
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  box-shadow: 0 0 24px rgb(0 0 0 / 0.3);
+  overscroll-behavior: contain;
+}
+
+.app[data-view='content'][data-sidebar='open'] .list-header {
+  padding-top: calc(16px + env(safe-area-inset-top));
+}
+
+/* present in the DOM on every thread view; shown only while the drawer is */
+.drawer-backdrop {
+  display: none;
+}
+
+.app[data-view='content'][data-sidebar='open'] .drawer-backdrop {
+  display: block;
+  position: fixed;
+  z-index: 39;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+}
+
+/* desktop: list column + transcript column by default; data-sidebar='closed'
+ * (set only by the ☰ toggle) hides the list and lets the thread take the
+ * whole row; the search view claims the whole row instead of the narrow
+ * list column */
 @media (min-width: 820px) {
   .app {
     grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
@@ -307,8 +365,29 @@ button {
     border-right: 1px solid var(--line);
   }
 
-  .app[data-view='content'] .pane-list {
+  /* open (default or explicit): two-pane side by side */
+  .app[data-view='content']:not([data-sidebar='closed']) .pane-list {
     display: flex;
+  }
+
+  .app[data-view='content']:not([data-sidebar='closed']) .thread-pane {
+    grid-column: 2;
+  }
+
+  /* user-collapsed: thread expands over the full row */
+  .app[data-view='content'][data-sidebar='closed'] .thread-pane {
+    grid-column: 1 / -1;
+  }
+
+  /* 'open' means side-by-side here — undo the mobile drawer presentation */
+  .app[data-view='content'][data-sidebar='open'] .pane-list {
+    position: static;
+    width: auto;
+    box-shadow: none;
+  }
+
+  .app[data-view='content'][data-sidebar='open'] .drawer-backdrop {
+    display: none;
   }
 
   .app[data-view='search'] .pane-list {
