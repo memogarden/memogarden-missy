@@ -21,15 +21,28 @@
  * paints the cached shell with truthful states, no crashes.
  *
  * Run from the repo root:  node scripts/e2e-offline.mjs
+ *
+ * `--serve-only` skips the browser flow: it boots the SAME scratch platform
+ * (same code path and shape as the E2E boot) and serves until SIGINT/SIGTERM,
+ * so the app can be driven from an external browser (e.g. terrarium) for a
+ * visual repro. It also extends the seed universe with a long-title
+ * conversation (the sidebar width-bug repro subject); the recorded E2E
+ * scenario keeps its original two-conversation universe.
+ *
+ *   node scripts/e2e-offline.mjs --serve-only   (E2E_PORT overrides the port)
  */
 import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const { chromium } = await import(
-  'file:///home/kureshii/memogarden/mg-project-studio/node_modules/playwright/index.mjs'
-)
+const serveOnly = process.argv.includes('--serve-only')
+let chromium = null
+if (!serveOnly) {
+  ;({ chromium } = await import(
+    'file:///home/kureshii/memogarden/mg-project-studio/node_modules/playwright/index.mjs'
+  ))
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const WEB_DIST = path.join(ROOT, 'packages', 'web', 'dist')
@@ -49,6 +62,15 @@ const log2 = {
   type: 'ConversationLog',
   data: { source: 'whatsapp', chat: 'NYJC Choir', title: 'NYJC Choir', chat_type: 'group', scopes: [], items: [] },
 }
+// serve-only only: a ≥35-char title so sidebar width bugs reproduce in the
+// list column. Kept out of the recorded E2E scenario's universe (its step 4
+// pins the list at '2 records') — existing steps stay green untouched.
+const LUCA_CHAT = 'Luca - Gentleness 2027 family group chat'
+const log3 = {
+  uuid: 'core_c3',
+  type: 'ConversationLog',
+  data: { source: 'whatsapp', chat: LUCA_CHAT, title: LUCA_CHAT, chat_type: 'group', scopes: [], items: [] },
+}
 const msg = (uuid, overrides = {}) => ({
   uuid,
   type: 'Message',
@@ -56,7 +78,7 @@ const msg = (uuid, overrides = {}) => ({
   metadata: { source: 'whatsapp', wa_chat_jid: 'Garden Chat', kind: 'message', ...overrides.metadata },
   realized_at: overrides.realized_at,
 })
-const MESSAGES = [
+const E2E_MESSAGES = [
   msg('soil_m1', { realized_at: '2026-12-08T10:30:00Z', data: { sender: 'Kai', body: 'morning walk today?' } }),
   msg('soil_m2', {
     realized_at: '2026-12-08T10:31:00Z',
@@ -73,6 +95,20 @@ const MESSAGES = [
     metadata: { reactions: [{ emoji: '👍', count: 2 }] },
   }),
 ]
+const SERVE_ONLY_MESSAGES = [
+  msg('soil_m5', {
+    realized_at: '2027-01-03T18:12:00Z',
+    data: { sender: 'Luca', channel: LUCA_CHAT, body: 'dinner at the grandparents’ on saturday?' },
+    metadata: { wa_chat_jid: LUCA_CHAT },
+  }),
+  msg('soil_m6', {
+    realized_at: '2027-01-03T18:20:00Z',
+    data: { sender: 'Mei', channel: LUCA_CHAT, body: 'yes — 6pm, bring the board games' },
+    metadata: { wa_chat_jid: LUCA_CHAT },
+  }),
+]
+const LOGS = serveOnly ? [log1, log2, log3] : [log1, log2]
+const MESSAGES = serveOnly ? [...E2E_MESSAGES, ...SERVE_ONLY_MESSAGES] : E2E_MESSAGES
 
 const CREDENTIALS = { username: 'operator', password: 'secret' }
 const CSRF_TOKEN = 'scratch-csrf-token'
@@ -170,23 +206,26 @@ function fakePlatform() {
         }
         const op = JSON.parse(body)
         if (op.op === 'query' && op.target_type === 'fact' && op.type === 'Message') {
-          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: MESSAGES, total: MESSAGES.length } })
+          // platform shape: the wa_chat_jid join filter is honored server-side
+          const jid = op.filters?.['metadata.wa_chat_jid']
+          const hits = jid ? MESSAGES.filter((x) => x.metadata.wa_chat_jid === jid) : MESSAGES
+          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: hits, total: hits.length } })
         }
         if (op.op === 'query' && op.target_type === 'entity' && op.type === 'ConversationLog') {
           if (op.filters?.chat) {
-            const found = [log1, log2].find((l) => l.data.chat === op.filters.chat)
+            const found = LOGS.find((l) => l.data.chat === op.filters.chat)
             return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: found ? [found] : [] } })
           }
           const start = op.start_index ?? 0
-          const page = [log1, log2].slice(start, start + (op.count ?? 100))
-          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: page, total: 2 } })
+          const page = LOGS.slice(start, start + (op.count ?? 100))
+          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: page, total: LOGS.length } })
         }
         if (op.op === 'get') {
           const target = String(op.target ?? '')
           const m = MESSAGES.find((x) => x.uuid === target || `soil_${x.uuid}` === target)
           if (m) return json(200, { ok: true, actor: 'u', timestamp: 't', result: m })
-          if (target === 'core_c1' || target === 'c1') return json(200, { ok: true, actor: 'u', timestamp: 't', result: log1 })
-          if (target === 'core_c2' || target === 'c2') return json(200, { ok: true, actor: 'u', timestamp: 't', result: log2 })
+          const log = LOGS.find((l) => l.uuid === target || l.uuid.slice('core_'.length) === target)
+          if (log) return json(200, { ok: true, actor: 'u', timestamp: 't', result: log })
           return json(200, { ok: false, error: { type: 'not_found', message: `no such record ${target}` } })
         }
         if (op.op === 'search') {
@@ -270,6 +309,27 @@ const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms))
 
 const platform = await fakePlatform()
 const platformPort = platform.address()?.port ?? 0
+
+if (serveOnly) {
+  console.log('serve-only: fake platform up, no browser — drive the app from an external client')
+  console.log(`  base URL:   ${BASE}`)
+  console.log(`  app URL:    ${BASE}${APP_BASE}`)
+  console.log(`  login:      ${CREDENTIALS.username} / ${CREDENTIALS.password}`)
+  console.log('  seeded conversations:')
+  for (const log of LOGS) console.log(`    ${log.uuid}  ${log.data.title || log.data.chat}`)
+  let closing = false
+  const shutdown = (sig) => {
+    if (closing) return
+    closing = true
+    console.log(`\n${sig} — closing scratch platform`)
+    platform.closeAllConnections?.()
+    platform.close(() => process.exit(0))
+  }
+  process.on('SIGINT', () => shutdown('SIGINT'))
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  await new Promise(() => {}) // serve until a signal shuts us down
+}
+
 let browser
 try {
   console.log(`scratch platform origin on ${BASE} (fake /auth/session + /mg + served items lane, app at ${APP_BASE})`)
