@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MetaDialog } from './MetaDialog.js'
 import {
   dayLabelOf,
+  isSystemMessage,
   isTombstone,
   senderOf,
   timeLabelOf,
@@ -16,10 +17,13 @@ interface TimelineRow {
   label?: string
   m?: MessageFact
   showSender?: boolean
+  system?: boolean
 }
 
 /** Transcript timeline: day separators when the day changes; sender labels
- *  when the sender changes (chat-app familiar model, handbook §1.11). */
+ *  when the sender changes (chat-app familiar model, handbook §1.11). A
+ *  system event line renders without a sender label and resets the anchor,
+ *  so the next user row re-anchors with its sender label (R2/R6). */
 export function buildTimeline(messages: MessageFact[]): TimelineRow[] {
   const out: TimelineRow[] = []
   let lastDay = ''
@@ -31,16 +35,29 @@ export function buildTimeline(messages: MessageFact[]): TimelineRow[] {
       lastDay = day
       lastSender = ''
     }
+    // Precedence R1: tombstone > system — a tombstone fact carries
+    // message_type 'system' (importer KIND_MAP) but keeps its own treatment.
+    const system = !isTombstone(m) && isSystemMessage(m)
     const sender = senderOf(m)
-    const showSender = sender !== lastSender
-    lastSender = sender
-    out.push({ kind: 'msg', m, showSender })
+    const showSender = !system && sender !== lastSender
+    if (system) lastSender = ''
+    else lastSender = sender
+    out.push({ kind: 'msg', m, showSender, system })
   }
   return out
 }
 
 function shortHash(hash: string | undefined): string {
   return hash ? `${hash.slice(0, 12)}…` : '—'
+}
+
+/** R5: parser kinds that earn a visible tag chip (lowercase kind word);
+ *  text/system/tombstone get none — attachment chips already carry files. */
+const KIND_TAGS = new Set(['audio', 'sticker', 'location', 'image', 'file'])
+
+function kindTagOf(m: MessageFact): string | null {
+  const kind = m.metadata.kind
+  return kind && KIND_TAGS.has(kind) ? kind : null
 }
 
 function filenameOf(file: { data: Record<string, unknown>; uuid: string }): string {
@@ -134,19 +151,35 @@ export function Thread(props: {
             const m = row.m as MessageFact
             const anchored = props.anchor === m.uuid
             const tomb = isTombstone(m)
+            const system = row.system === true
+            const sender = senderOf(m)
+            const tag = system || tomb ? null : kindTagOf(m)
             return (
               <div
                 key={m.uuid}
                 id={`m-${m.uuid}`}
                 ref={anchored ? anchoredRef : undefined}
-                className={`msg${tomb ? ' tombstone' : ''}${anchored ? ' anchored' : ''}`}
+                className={`msg${tomb ? ' tombstone' : ''}${system ? ' system' : ''}${anchored ? ' anchored' : ''}`}
                 data-uuid={m.uuid}
               >
-                {row.showSender && <div className="msg-sender small">{senderOf(m)}</div>}
-                {m.data.quote_preview && <blockquote className="quote small">{m.data.quote_preview}</blockquote>}
-                <div className="msg-body">
-                  {tomb ? (m.data.body || 'This message was deleted') : m.data.body || ''}
-                </div>
+                {row.showSender && (
+                  <div className={`msg-sender small${sender === 'unknown' ? ' unknown' : ''}`}>{sender}</div>
+                )}
+                {system ? (
+                  // R2: a system event line — no bubble, small muted italic body.
+                  <div className="msg-body">{m.data.body || ''}</div>
+                ) : (
+                  // R3: user rows live in a theme-aware bubble so a message's
+                  // extent stays visible even without a sender label; quote
+                  // block stays inside the bubble. R5: kind tag near the body.
+                  <div className="msg-bubble">
+                    {tag && <span className="chip kind-tag">{tag}</span>}
+                    {m.data.quote_preview && <blockquote className="quote small">{m.data.quote_preview}</blockquote>}
+                    <div className="msg-body">
+                      {tomb ? (m.data.body || 'This message was deleted') : m.data.body || ''}
+                    </div>
+                  </div>
+                )}
                 {!tomb && Array.isArray(m.metadata.reactions) && m.metadata.reactions.length > 0 && (
                   <div className="reactions">
                     {m.metadata.reactions.map((r, ri) => {

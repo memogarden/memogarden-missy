@@ -603,9 +603,33 @@ input:focus-visible {
   margin-top: 8px;
 }
 
+/* R4: senderOf fell through to 'unknown' — identity not captured; muted
+ * italic marks the fallback label instead of accent-colored confidence. */
+.msg-sender.unknown {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+/* R3: theme-aware bubble — a message's extent stays visible even when the
+ * sender label is omitted (consecutive same-sender rows). Existing palette
+ * variables only, so both themes render it by construction. */
+.msg-bubble {
+  display: inline-block;
+  max-width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
 .msg-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* R5: the kind chip rides .chip; this only seats it inside the bubble. */
+.kind-tag {
+  margin: 0 0 3px;
 }
 
 .quote {
@@ -626,6 +650,20 @@ input:focus-visible {
 .msg.tombstone .msg-body {
   color: var(--ink-soft);
   font-style: italic;
+}
+
+/* R2: system rows are event lines — centered, no bubble, small muted italic
+ * body; the footer (time + hover-revealed Details) stays: missy is a
+ * forensic viewer, timestamps on system rows matter. */
+.msg.system {
+  text-align: center;
+  padding: 4px 0;
+}
+
+.msg.system .msg-body {
+  color: var(--ink-soft);
+  font-style: italic;
+  font-size: 0.82rem;
 }
 
 /* Metadata-hideaway footer: time always visible (truthful), Details link is

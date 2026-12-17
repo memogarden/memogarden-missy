@@ -243,6 +243,15 @@ export function isTombstone(m: MessageFact): boolean {
   return m.metadata.kind === 'tombstone'
 }
 
+/** True when the fact is a system event row (WhatsApp join events etc.):
+ *  either the collapsed data.message_type enum or the full parser
+ *  metadata.kind reads 'system'. Render precedence is tombstone > system —
+ *  the importer's KIND_MAP stamps tombstones with message_type 'system',
+ *  so the deleted-record treatment must win over the event-line one. */
+export function isSystemMessage(m: MessageFact): boolean {
+  return m.data.message_type === 'system' || m.metadata.kind === 'system'
+}
+
 /** Day label for grouping — sent_at only counts when it carries a date
  *  (WhatsApp as-shown values may be time-only); otherwise the capture date. */
 export function dayLabelOf(m: MessageFact): string {
