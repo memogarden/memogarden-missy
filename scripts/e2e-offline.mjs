@@ -11,7 +11,10 @@
  *
  * Flow: build stamp + precache manifest + SW scope → session-dead banner
  * hosts the login panel → BFF sign-in → log list renders → thread renders
- * (day separators, tombstone, quote, chips) → Details hideaway via the
+ * (day separators, tombstone, quote, chips) → sidebar two-pane: the list
+ * stays beside the thread, the ☰ toggle collapses/expands it → mobile
+ * viewport: sidebar collapsed by default, drawer overlays without reflow,
+ * selecting a conversation closes it → Details hideaway via the
  * served /api/v1/items lane → search → hit deep-links to
  * /apps/missy/message/<uuid> → cold deep link resolves through the SW
  * fallback (the platform 404s extension-less paths) → cold offline reload
@@ -183,6 +186,7 @@ function fakePlatform() {
           const m = MESSAGES.find((x) => x.uuid === target || `soil_${x.uuid}` === target)
           if (m) return json(200, { ok: true, actor: 'u', timestamp: 't', result: m })
           if (target === 'core_c1' || target === 'c1') return json(200, { ok: true, actor: 'u', timestamp: 't', result: log1 })
+          if (target === 'core_c2' || target === 'c2') return json(200, { ok: true, actor: 'u', timestamp: 't', result: log2 })
           return json(200, { ok: false, error: { type: 'not_found', message: `no such record ${target}` } })
         }
         if (op.op === 'search') {
@@ -342,6 +346,56 @@ try {
     const header = await page.textContent('.thread-header')
     if (!header.includes('4 messages recorded')) throw new Error(`recorded count missing: ${header}`)
     if (!(await page.url().includes('/apps/missy/log/core_c1'))) throw new Error(`url not anchored: ${page.url()}`)
+  })
+
+  // 5b — desktop: the conversation list stays beside the transcript (the
+  // sidebar directive) and the shell toggle collapses / re-expands it
+  await expect('sidebar stays beside the thread; the ☰ toggle collapses and re-expands it', async () => {
+    await page.waitForSelector('.pane-list .log-row:has-text("NYJC Choir")', { timeout: 15_000 })
+    const listLeft = await page.$eval('.pane-list', (el) => el.getBoundingClientRect().left)
+    const threadLeft = await page.$eval('.thread-pane', (el) => el.getBoundingClientRect().left)
+    if (threadLeft <= listLeft) throw new Error(`thread not beside the list: list=${listLeft} thread=${threadLeft}`)
+    await page.click('.sidebar-toggle')
+    await page.waitForSelector('.app[data-sidebar="closed"]', { timeout: 10_000 })
+    const hidden = await page.$eval('.pane-list', (el) => getComputedStyle(el).display)
+    if (hidden !== 'none') throw new Error(`collapsed list still displayed: ${hidden}`)
+    const col = await page.$eval('.thread-pane', (el) => `${getComputedStyle(el).gridColumnStart}/${getComputedStyle(el).gridColumnEnd}`)
+    if (!col.startsWith('1/')) throw new Error(`collapsed thread column: ${col}`)
+    await page.click('.sidebar-toggle')
+    await page.waitForSelector('.app[data-sidebar="open"]', { timeout: 10_000 })
+  })
+
+  // 5c — mobile: the sidebar is collapsed by default; the toggle opens it as
+  // a fixed drawer overlaying the thread (never reflowing it), and selecting
+  // a conversation navigates AND closes the drawer
+  await expect('mobile drawer: collapsed default, overlay open, select closes it', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${BASE}${APP_BASE}log/core_c1`, { waitUntil: 'load' })
+    await page.waitForSelector('.thread-title:has-text("Garden Chat")', { timeout: 15_000 })
+    if ((await page.$('.app[data-sidebar]')) !== null) throw new Error('mobile boot carries an explicit sidebar preference')
+    const listDisplay = await page.$eval('.pane-list', (el) => getComputedStyle(el).display)
+    if (listDisplay !== 'none') throw new Error(`mobile default list display: ${listDisplay}`)
+    await page.click('.sidebar-toggle')
+    await page.waitForSelector('.app[data-sidebar="open"]', { timeout: 10_000 })
+    const drawerPos = await page.$eval('.pane-list', (el) => getComputedStyle(el).position)
+    if (drawerPos !== 'fixed') throw new Error(`drawer position: ${drawerPos}`)
+    const threadLeft = await page.$eval('.thread-pane', (el) => el.getBoundingClientRect().left)
+    if (threadLeft !== 0) throw new Error(`drawer reflowed the thread: left=${threadLeft}`)
+    await page.click('.pane-list .log-row:has-text("NYJC Choir")')
+    await page.waitForSelector('.thread-title:has-text("NYJC Choir")', { timeout: 15_000 })
+    if (!(await page.url().includes('/apps/missy/log/core_c2'))) throw new Error(`url: ${page.url()}`)
+    if ((await page.$('.app[data-sidebar]')) !== null) throw new Error('drawer did not close on selection')
+  })
+
+  // 5d — back on the desktop viewport, pick the other conversation straight
+  // from the list column (two-pane navigation)
+  await expect('desktop two-pane navigation via the sidebar column', async () => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.waitForSelector('.pane-list .log-row:has-text("Garden Chat")', { timeout: 15_000 })
+    await page.click('.pane-list .log-row:has-text("Garden Chat")')
+    await page.waitForSelector('.thread-title:has-text("Garden Chat")', { timeout: 15_000 })
+    const msgs = await page.$$('.msg')
+    if (msgs.length !== 4) throw new Error(`expected 4 message rows, got ${msgs.length}`)
   })
 
   // 6 — the Details hideaway (on the record that carries a File). Details is
