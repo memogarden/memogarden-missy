@@ -1,10 +1,9 @@
 /** Typed access to the MemoGarden surfaces missy reads — the same APIs
- *  agents use. Auth rides the operator JWT (see api.ts). REST shapes are
- *  pinned against the API's own tests and handler returns:
- *  - GET /api/v1/triage → {entities, total_entities, ...}
+ *  agents use. Auth rides the platform BFF session cookie (see api.ts).
+ *  REST shapes are pinned against the API's own tests and handler returns:
  *  - POST /mg query(fact) → {results, total, start_index, count}
  *  - POST /mg search → {results: [{kind, uuid, type, data}], count, ...}
- *  - GET /api/v1/items/<uuid> → {item, files, parents, ...}
+ *  - GET /api/v1/items/<uuid> → {item, files, parents, ...} (served lane)
  */
 
 import { api, mg } from './api.js'
@@ -87,15 +86,6 @@ export interface SearchHit {
   uuid: string
   type: string
   data: MessageData & Record<string, unknown>
-}
-
-/** triage list — ConversationLog entities only (skips the Soil facts scan;
- *  the exact query the retired console Chats tab used). */
-export async function listLogsViaTriage(limit = 500): Promise<{ logs: ConversationLog[]; total: number }> {
-  const body = await api<{ entities?: ConversationLog[]; total_entities?: number }>(
-    `/api/v1/triage?entity_type=ConversationLog&limit=${limit}&sort=recent`,
-  )
-  return { logs: body.entities ?? [], total: body.total_entities ?? 0 }
 }
 
 interface EntityQueryResult {

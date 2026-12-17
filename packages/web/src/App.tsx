@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Login } from './components/Login.js'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { LoginPanel } from './components/LoginPanel.js'
 import { LogList } from './components/LogList.js'
 import { SearchResults } from './components/SearchResults.js'
 import { Thread } from './components/Thread.js'
+import { APP_BASE } from './lib/base.js'
 import { fetchCapturedCounts, findLogByChat, getLog, getMessage, listLogs, listMessages, searchMessages, type ConversationLog } from './lib/missy.js'
 import { parseRoute, searchUrl, type Route } from './lib/paths.js'
-import { setSessionExpiredHandler } from './lib/session.js'
-import { getUser, isLoggedIn, logout, type AuthUser } from './lib/api.js'
+import { authSessionDead, setSessionExpiredHandler } from './lib/session.js'
+import { logout } from './lib/api.js'
 
 /** URL is the state carrier — derive the view from location on every pop. */
 function currentRoute(): Route {
@@ -18,10 +19,14 @@ function statusError(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+/** Re-probe throttle for the session-expired pause (focus/visibility/online)
+ *  — artilab's cadence. */
+const AUTH_REPROBE_MS = 5_000
+
 export default function App() {
-  const [user, setUser] = useState<AuthUser | null>(() => (isLoggedIn() ? getUser() : null))
+  const queryClient = useQueryClient()
   const [route, setRoute] = useState<Route>(currentRoute)
-  const [sessionDead, setSessionDead] = useState(false)
+  const [sessionExpired, setSessionExpired] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark' | null>(() => {
     try {
       const v = localStorage.getItem('theme')
@@ -30,6 +35,7 @@ export default function App() {
       return null
     }
   })
+  const lastAuthProbeRef = useRef(0)
 
   useEffect(() => {
     const onPop = () => setRoute(currentRoute())
@@ -37,12 +43,41 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  // Dead Access session → the API layer raises this; banner (never auto-
-  // redirect). The shared probe clears it automatically once /health is alive.
+  // BFF session lane: ANY api-layer session-dead raise (a query's 401, the
+  // logout clearing, a network death the probe classifies) lands here — the
+  // session-dead banner hosts the login panel. Never navigates away.
   useEffect(() => {
-    setSessionExpiredHandler((dead) => setSessionDead(dead))
+    setSessionExpiredHandler(() => setSessionExpired(true))
     return () => setSessionExpiredHandler(null)
   }, [])
+
+  // Focus/visibility/online while the pause is known: re-probe /auth/session
+  // (throttled) — signing in HERE (the banner panel) or in another tab clears
+  // the pause automatically. A probe that cannot classify (outage) keeps it.
+  useEffect(() => {
+    if (!sessionExpired) return
+    const reprobe = async (): Promise<void> => {
+      const now = Date.now()
+      if (now - lastAuthProbeRef.current < AUTH_REPROBE_MS) return
+      lastAuthProbeRef.current = now
+      if (await authSessionDead()) return // still dead — the banner stays
+      setSessionExpired(false)
+      void queryClient.invalidateQueries()
+    }
+    const onFocus = () => void reprobe()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reprobe()
+    }
+    const onOnline = () => void reprobe()
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [sessionExpired, queryClient])
 
   // Theme: system by default, visible toggle persists an override (§1.3).
   useEffect(() => {
@@ -62,11 +97,10 @@ export default function App() {
   }, [])
 
   const onLogout = useCallback(() => {
-    logout()
-    setUser(null)
-  }, [])
-
-  if (!user) return <Login onLogin={setUser} />
+    // DELETE /auth/session clears the cookies server-side; the invalidated
+    // queries then 401, which raises the session-dead banner (login panel).
+    void logout().finally(() => void queryClient.invalidateQueries())
+  }, [queryClient])
 
   const view = route.view === 'list' ? 'list' : route.view === 'search' ? 'search' : 'content'
 
@@ -92,27 +126,25 @@ export default function App() {
         </button>
       </header>
 
-      {sessionDead && (
-        <div className="session-banner" role="status">
-          Session expired — sign in to Cloudflare Access, then reload.{' '}
-          <button className="text-btn" onClick={() => window.location.reload()}>
-            Reload
-          </button>
+      {sessionExpired && (
+        <div className="session-banner" data-kind="auth" role="alert">
+          <span>Sign in to MemoGarden{typeof navigator !== 'undefined' && navigator.onLine === false ? ' — offline, showing saved data.' : '.'}</span>
+          <LoginPanel onSignedIn={() => setSessionExpired(false)} />
         </div>
       )}
 
       {route.view === 'list' && <ListRoute onOpen={navigate} onSearch={(q) => navigate(searchUrl(q))} />}
 
       {route.view === 'search' && (
-        <SearchRoute q={route.q} onOpen={navigate} onBack={() => navigate('/')} />
+        <SearchRoute q={route.q} onOpen={navigate} onBack={() => navigate(APP_BASE)} />
       )}
 
       {route.view === 'log' && (
-        <LogRoute uuid={route.uuid} onBack={() => navigate('/')} />
+        <LogRoute uuid={route.uuid} onBack={() => navigate(APP_BASE)} />
       )}
 
       {route.view === 'message' && (
-        <MessageRoute uuid={route.uuid} onBack={() => navigate('/')} />
+        <MessageRoute uuid={route.uuid} onBack={() => navigate(APP_BASE)} />
       )}
 
       {route.view === 'list' && (

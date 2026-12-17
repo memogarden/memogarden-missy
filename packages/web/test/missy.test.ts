@@ -7,7 +7,6 @@ import {
   getMessage,
   isTombstone,
   itemInspect,
-  listLogsViaTriage,
   listLogs,
   listMessages,
   searchMessages,
@@ -51,21 +50,6 @@ describe('listLogs', () => {
     expect(first).toMatchObject({ op: 'query', target_type: 'entity', type: 'ConversationLog', count: 100, start_index: 0 })
     expect(total).toBe(2)
     expect(logs.map((l) => l.data.title)).toEqual(['Chat 1', 'Chat 2'])
-  })
-
-  it('keeps the triage lane available for reference (retired Chats-tab query)', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      jsonResponse({ entities: [{ uuid: 'core_c1', data: { title: 'Chat' } }], total_entities: 397 }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-
-    const { logs, total } = await listLogsViaTriage()
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/triage?entity_type=ConversationLog&limit=500&sort=recent',
-      expect.objectContaining({}),
-    )
-    expect(total).toBe(397)
-    expect(logs[0]?.data.title).toBe('Chat')
   })
 })
 

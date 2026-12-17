@@ -152,32 +152,50 @@ button {
   color: #b3543f;
 }
 
-/* --- login + crash ------------------------------------------------------ */
+/* --- banner login panel + crash ----------------------------------------- */
 
-.login-wrap {
-  min-height: 100vh;
+/* The BFF login form hosted inside the session banner (artilab shape):
+ * inline fields + submit, no separate page. */
+.login-panel {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 16px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px;
+.login-field {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-soft);
 }
 
-.login {
-  width: min(360px, 100%);
+.login-field input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  width: 11rem;
+  max-width: 40vw;
 }
 
-.login h1 {
-  margin: 0;
+.login-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.login-error {
+  color: #b3543f;
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .login-field input {
+    width: 8.5rem;
+  }
 }
 
 .brand-mark {

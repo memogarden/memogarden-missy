@@ -38,7 +38,7 @@ describe('LogList', () => {
     const onOpen = vi.fn()
     render(<LogList {...baseProps} onOpen={onOpen} />)
     fireEvent.click(screen.getByText('Garden Chat'))
-    expect(onOpen).toHaveBeenCalledWith('/log/core_c1')
+    expect(onOpen).toHaveBeenCalledWith('/apps/missy/log/core_c1')
   })
 
   it('submits a search and states the truth when empty', () => {
