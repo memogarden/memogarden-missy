@@ -26,7 +26,9 @@
  * (same code path and shape as the E2E boot) and serves until SIGINT/SIGTERM,
  * so the app can be driven from an external browser (e.g. terrarium) for a
  * visual repro. It also extends the seed universe with a long-title
- * conversation (the sidebar width-bug repro subject); the recorded E2E
+ * conversation (the sidebar width-bug repro subject) and rows covering every
+ * message-structure treatment (system line, unknown sender, same-sender
+ * pair, kind tags — SERVE_ONLY_MESSAGES only); the recorded E2E
  * scenario keeps its original two-conversation universe.
  *
  *   node scripts/e2e-offline.mjs --serve-only   (E2E_PORT overrides the port)
@@ -105,6 +107,48 @@ const SERVE_ONLY_MESSAGES = [
     realized_at: '2027-01-03T18:20:00Z',
     data: { sender: 'Mei', channel: LUCA_CHAT, body: 'yes — 6pm, bring the board games' },
     metadata: { wa_chat_jid: LUCA_CHAT },
+  }),
+  // message-structure seeds (brief R7): every new treatment, in this
+  // serve-only chat only — the recorded E2E universe stays untouched.
+  msg('soil_m7', {
+    realized_at: '2027-01-03T18:25:00Z',
+    // system event line (R2): centered, no bubble, no sender label; resets
+    // the sender anchor for the rows after it (R6)
+    data: { sender: '', channel: LUCA_CHAT, body: '+65 9123 4567 joined from the community', message_type: 'system' },
+    metadata: { wa_chat_jid: LUCA_CHAT, kind: 'system' },
+  }),
+  msg('soil_m8', {
+    realized_at: '2027-01-03T18:26:00Z',
+    // identity not captured (R4): no data.sender and no wa_sender_jid →
+    // the 'unknown' fallback label
+    data: { sender: '', channel: LUCA_CHAT, body: 'hello — is this the carpool group?' },
+    metadata: { wa_chat_jid: LUCA_CHAT, kind: 'text' },
+  }),
+  msg('soil_m9', {
+    realized_at: '2027-01-03T18:27:00Z',
+    // consecutive same-sender pair, part 1 (R3): re-anchored after the
+    // system line above, so this row carries the sender label again
+    data: { sender: 'Mei', channel: LUCA_CHAT, body: 'the lake photos are in the shared drive' },
+    metadata: { wa_chat_jid: LUCA_CHAT, kind: 'text' },
+  }),
+  msg('soil_m10', {
+    realized_at: '2027-01-03T18:28:00Z',
+    // part 2: same sender → label omitted, the bubble shows the extent (R3)
+    data: { sender: 'Mei', channel: LUCA_CHAT, body: 'password is the usual one' },
+    metadata: { wa_chat_jid: LUCA_CHAT, kind: 'text' },
+  }),
+  msg('soil_m11', {
+    realized_at: '2027-01-03T18:30:00Z',
+    // kind tag (R5): audio → lowercase 'audio' chip (message_type per the
+    // importer KIND_MAP: audio collapses to 'file')
+    data: { sender: 'Luca', channel: LUCA_CHAT, body: '', message_type: 'file' },
+    metadata: { wa_chat_jid: LUCA_CHAT, kind: 'audio' },
+  }),
+  msg('soil_m12', {
+    realized_at: '2027-01-03T18:31:00Z',
+    // kind tag (R5): sticker chip (collapses to message_type 'image')
+    data: { sender: 'Mei', channel: LUCA_CHAT, body: '', message_type: 'image' },
+    metadata: { wa_chat_jid: LUCA_CHAT, kind: 'sticker' },
   }),
 ]
 const LOGS = serveOnly ? [log1, log2, log3] : [log1, log2]
