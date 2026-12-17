@@ -12,12 +12,17 @@
   },
   "scripts": {
     "build": "npm run build -w @missy/server && npm run build -w @missy/web",
+    "typecheck": "npm run typecheck -w @missy/server && npm run typecheck -w @missy/web",
     "test": "npm run test -w @missy/server && npm run test -w @missy/web",
     "missy": "node packages/server/dist/bin/missy.js",
-    "web:dev": "npm run dev -w @missy/web"
+    "web:dev": "npm run dev -w @missy/web",
+    "package:app": "npm run build -w @missy/web && node scripts/package-app.mjs"
   },
   "devDependencies": {
     "@types/node": "^24",
     "typescript": "^5"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }

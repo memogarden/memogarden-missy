@@ -1,0 +1,25 @@
+# missy — MemoGarden app manifest (client-platform spec §4.1).
+#
+# Served by the platform at /apps/missy/ (spec §11.2). This file lives at the
+# repo root and is copied verbatim into the installable package by
+# scripts/package-app.mjs, together with the built web bundle:
+#
+#     <apps root>/missy/memogarden.app.yaml
+#     <apps root>/missy/dist/
+#
+# slug must equal the package directory name. `store: false` = pure webapp
+# client: sessionStorage caches only (captured-count chips), no local JSON
+# store and nothing to drain — missy is a read-only viewer over Core and its
+# state was always Core-side, so nothing migrates (spec §13.2).
+slug: missy
+name: Missy
+version: 1.0.0
+description: Chat-log viewer — the canonical read-only link target for ConversationLog entities + Message facts
+modes: [webapp]
+grants:
+  request:
+    grants: []
+    capabilities: [mg_api]
+store: false
+entry:
+  webapp: dist/

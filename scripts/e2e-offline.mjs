@@ -1,18 +1,26 @@
-/** Playwright E2E for missy (real Chrome, scratch stack).
+/** Playwright E2E for missy in webapp mode (real Chrome, scratch stack).
  *
- * Boots a SCRATCH stack on an unused port (default 17431): a fake MemoGarden
- * upstream (/auth/login + /mg + /api/v1) + `missy serve` serving the built
- * web bundle. Nothing here touches production state or services.
+ * Boots a SCRATCH fake platform on an unused port (default 17431): a fake
+ * MemoGarden platform origin that serves the built bundle at /apps/missy/
+ * (static files + Service-Worker-Allowed, no SPA fallback — the platform's
+ * exact shape) and answers /auth/session (BFF cookie session + CSRF
+ * double-submit), POST /mg, and GET /api/v1/items like the real platform.
+ * Nothing here touches production state or services, and nothing runs
+ * `missy serve` — the standalone server keeps its own unit tests (it is the
+ * break-glass mode, retired as a deployment only).
  *
- * Flow: build stamp + precache manifest → login (operator JWT lane) → log
- * list renders → thread renders (day separators, tombstone, quote, chips) →
- * back → search → hit deep-links to /message/<uuid> → direct deep link
- * resolves + anchors → Details hideaway → cold offline reload paints the
- * cached shell with truthful states, no crashes.
+ * Flow: build stamp + precache manifest + SW scope → session-dead banner
+ * hosts the login panel → BFF sign-in → log list renders → thread renders
+ * (day separators, tombstone, quote, chips) → Details hideaway via the
+ * served /api/v1/items lane → search → hit deep-links to
+ * /apps/missy/message/<uuid> → cold deep link resolves through the SW
+ * fallback (the platform 404s extension-less paths) → cold offline reload
+ * paints the cached shell with truthful states, no crashes.
  *
  * Run from the repo root:  node scripts/e2e-offline.mjs
  */
 import { createServer } from 'node:http'
+import { readFileSync, existsSync, statSync } from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,10 +30,11 @@ const { chromium } = await import(
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const WEB_DIST = path.join(ROOT, 'packages', 'web', 'dist')
+const APP_BASE = '/apps/missy/'
 const PORT = Number(process.env.E2E_PORT) || 17431
 const BASE = `http://127.0.0.1:${PORT}`
 
-// --- fake MemoGarden upstream ------------------------------------------------
+// --- fake MemoGarden platform ------------------------------------------------
 
 const log1 = {
   uuid: 'core_c1',
@@ -62,53 +71,118 @@ const MESSAGES = [
   }),
 ]
 
-function fakeMemo() {
+const CREDENTIALS = { username: 'operator', password: 'secret' }
+const CSRF_TOKEN = 'scratch-csrf-token'
+/** cookie name → value for the single scratch browser session. */
+const sessionCookies = new Map()
+
+function parseCookies(req) {
+  const header = req.headers.cookie ?? ''
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq === -1) continue
+    sessionCookies.set(part.slice(0, eq).trim(), part.slice(eq + 1).trim())
+  }
+}
+
+function cookieHeader(req, updates = {}) {
+  const all = new Map(sessionCookies)
+  for (const [k, v] of Object.entries(updates)) {
+    if (v === null) all.delete(k)
+    else all.set(k, v)
+  }
+  return [...all].map(([k, v]) => `${k}=${v}`).join('; ')
+}
+
+function fakePlatform() {
+  const MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.json': 'application/json',
+    '.webmanifest': 'application/manifest+json',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+  }
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      const json = (status, payload) => {
-        res.writeHead(status, { 'content-type': 'application/json' })
+      const json = (status, payload, extraHeaders = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json', ...extraHeaders })
         res.end(JSON.stringify(payload))
       }
-      if (req.method === 'POST' && url.pathname === '/auth/login') {
-        return json(200, { access_token: 'e2e-token', user: { id: 'u1', username: 'operator', is_admin: true } })
+      parseCookies(req)
+      const hasSession = sessionCookies.has('mg_app_session')
+
+      // --- BFF session lane (platform shape: web_session.py) ---------------
+      if (url.pathname === '/auth/session') {
+        if (req.method === 'POST') {
+          const creds = JSON.parse(body)
+          if (creds.username !== CREDENTIALS.username || creds.password !== CREDENTIALS.password) {
+            return json(401, { error: { type: 'AuthenticationError', message: 'Invalid username or password', details: { code: 'invalid_credentials' } } })
+          }
+          const set = {
+            'set-cookie': [
+              `mg_app_session=scratch-session; Path=/; HttpOnly; SameSite=Lax`,
+              `mg_app_csrf=${CSRF_TOKEN}; Path=/; SameSite=Lax`,
+            ],
+          }
+          return json(200, { message: 'Logged in', user: { id: 'u1', username: 'operator', is_admin: true }, csrf_token: CSRF_TOKEN }, set)
+        }
+        if (req.method === 'GET') {
+          if (!hasSession) {
+            return json(401, { error: { type: 'AuthenticationError', message: 'Invalid session', details: { code: 'invalid_session' } } })
+          }
+          return json(200, { user: { id: 'u1', username: 'operator', is_admin: true }, csrf_token: CSRF_TOKEN })
+        }
+        if (req.method === 'DELETE') {
+          if (!hasSession) {
+            return json(401, { error: { type: 'AuthenticationError', message: 'Invalid session', details: { code: 'invalid_session' } } })
+          }
+          if (req.headers['x-mg-csrf'] !== sessionCookies.get('mg_app_csrf')) {
+            return json(403, { error: { type: 'PermissionDenied', message: 'csrf', details: { code: 'csrf_failed' } } })
+          }
+          const set = {
+            'set-cookie': [
+              `mg_app_session=; Path=/; Max-Age=0`,
+              `mg_app_csrf=; Path=/; Max-Age=0`,
+            ],
+          }
+          sessionCookies.clear()
+          return json(200, { message: 'Logged out' }, set)
+        }
+        return json(405, { error: `no route ${req.method} /auth/session` })
       }
-      if (url.pathname === '/api/v1/triage' && url.searchParams.get('entity_type') === 'ConversationLog') {
-        return json(200, { scope: 'all', facts: [], entities: [log1, log2], total_facts: 0, total_entities: 2, sort: 'recent' })
-      }
-      const itemMatch = /^\/api\/v1\/items\/(.+)$/.exec(url.pathname)
-      if (req.method === 'GET' && itemMatch) {
-        const m = MESSAGES.find((x) => x.uuid === decodeURIComponent(itemMatch[1]))
-        if (!m) return json(404, { error: 'item not found' })
-        return json(200, {
-          item: { uuid: m.uuid, type: 'Message', realized_at: m.realized_at, data: m.data, metadata: m.metadata },
-          files: m.data.attachments?.length
-            ? [{ uuid: 'soil_f1', type: 'File', data: { filename: m.data.attachments[0].filename }, metadata: {} }]
-            : [],
-          parents: [],
-        })
-      }
+
+      // --- data lanes: /mg verbs + the served /api/v1/items inspector -----
       if (req.method === 'POST' && url.pathname === '/mg') {
+        // platform CSRF posture: unsafe methods double-submit the pair
+        if (!hasSession) {
+          return json(401, { error: { type: 'AuthenticationError', message: 'sign in required', details: { code: 'missing_auth' } } })
+        }
+        if (req.headers['x-mg-csrf'] !== sessionCookies.get('mg_app_csrf')) {
+          return json(403, { error: { type: 'PermissionDenied', message: 'csrf', details: { code: 'csrf_failed' } } })
+        }
         const op = JSON.parse(body)
         if (op.op === 'query' && op.target_type === 'fact' && op.type === 'Message') {
-          return json(200, { ok: true, result: { results: MESSAGES, total: MESSAGES.length } })
+          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: MESSAGES, total: MESSAGES.length } })
         }
         if (op.op === 'query' && op.target_type === 'entity' && op.type === 'ConversationLog') {
           if (op.filters?.chat) {
             const found = [log1, log2].find((l) => l.data.chat === op.filters.chat)
-            return json(200, { ok: true, result: { results: found ? [found] : [] } })
+            return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: found ? [found] : [] } })
           }
           const start = op.start_index ?? 0
           const page = [log1, log2].slice(start, start + (op.count ?? 100))
-          return json(200, { ok: true, result: { results: page, total: 2 } })
+          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: page, total: 2 } })
         }
         if (op.op === 'get') {
           const target = String(op.target ?? '')
           const m = MESSAGES.find((x) => x.uuid === target || `soil_${x.uuid}` === target)
-          if (m) return json(200, { ok: true, result: m })
-          if (target === 'core_c1' || target === 'c1') return json(200, { ok: true, result: log1 })
+          if (m) return json(200, { ok: true, actor: 'u', timestamp: 't', result: m })
+          if (target === 'core_c1' || target === 'c1') return json(200, { ok: true, actor: 'u', timestamp: 't', result: log1 })
           return json(200, { ok: false, error: { type: 'not_found', message: `no such record ${target}` } })
         }
         if (op.op === 'search') {
@@ -119,22 +193,57 @@ function fakeMemo() {
             type: 'Message',
             data: m.data,
           }))
-          return json(200, { ok: true, result: { results: hits, count: hits.length } })
+          return json(200, { ok: true, actor: 'u', timestamp: 't', result: { results: hits, count: hits.length } })
         }
         return json(200, { ok: false, error: { type: 'unknown_op', message: `unknown op ${op.op}` } })
       }
-      json(404, { error: `no route ${req.method} ${url.pathname}` })
+      const itemMatch = /^\/api\/v1\/items\/(.+)$/.exec(url.pathname)
+      if (req.method === 'GET' && itemMatch) {
+        if (!hasSession) {
+          return json(401, { error: { type: 'AuthenticationError', message: 'sign in required', details: { code: 'missing_auth' } } })
+        }
+        const m = MESSAGES.find((x) => x.uuid === decodeURIComponent(itemMatch[1]))
+        if (!m) return json(404, { error: { type: 'NotFound', message: 'item not found' } })
+        return json(200, {
+          item: { uuid: m.uuid, type: 'Message', realized_at: m.realized_at, data: m.data, metadata: m.metadata },
+          files: m.data.attachments?.length
+            ? [{ uuid: 'soil_f1', type: 'File', data: { filename: m.data.attachments[0].filename }, metadata: {} }]
+            : [],
+          parents: [],
+        })
+      }
+
+      // --- the app surface: /apps/missy/ static, NO SPA fallback ----------
+      // Exactly the platform's shape (apps.py): send_from_directory semantics
+      // — real files only, JSON 404 for everything else (extension-less
+      // deep links included; the installed SW's navigation fallback is what
+      // makes them work, mirroring production).
+      if (url.pathname === APP_BASE) {
+        return serveFile('index.html')
+      }
+      if (url.pathname === `${APP_BASE}sw.js`) {
+        return serveFile('sw.js', { 'service-worker-allowed': APP_BASE, 'cache-control': 'no-cache' })
+      }
+      if (url.pathname.startsWith(APP_BASE)) {
+        return serveFile(url.pathname.slice(APP_BASE.length))
+      }
+      return json(404, { error: { type: 'NotFound', message: `no route ${req.method} ${url.pathname}` } })
+
+      function serveFile(rel, extraHeaders = {}) {
+        const resolved = path.normalize(path.join(WEB_DIST, rel))
+        if (!resolved.startsWith(WEB_DIST) || !existsSync(resolved) || !statSync(resolved).isFile()) {
+          return json(404, { error: { type: 'NotFound', message: `no such file '${rel}' in app 'missy'` } })
+        }
+        const type = MIME[path.extname(resolved)] ?? 'application/octet-stream'
+        res.writeHead(200, { 'content-type': type, ...extraHeaders })
+        res.end(readFileSync(resolved))
+      }
     })
   })
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)))
+  return new Promise((resolve) => server.listen(PORT, '127.0.0.1', () => resolve(server)))
 }
 
 // --- harness ----------------------------------------------------------------
-
-const { startServe } = await import(pathToFileUrl(path.join(ROOT, 'packages', 'server', 'dist', 'serve.js')))
-function pathToFileUrl(p) {
-  return `file://${p.replaceAll(path.sep, '/')}`
-}
 
 function fail(label, err) {
   console.error(`E2E FAIL — ${label}:`, err?.message ?? err)
@@ -155,13 +264,11 @@ const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms))
 
 // --- the scenario ------------------------------------------------------------
 
-const mg = await fakeMemo()
-const mgPort = mg.address()?.port ?? 0
-let handle
+const platform = await fakePlatform()
+const platformPort = platform.address()?.port ?? 0
 let browser
 try {
-  handle = await startServe({ port: PORT, webDist: WEB_DIST, upstream: `127.0.0.1:${mgPort}` })
-  console.log(`scratch missy serve on ${BASE} (upstream 127.0.0.1:${mgPort})`)
+  console.log(`scratch platform origin on ${BASE} (fake /auth/session + /mg + served items lane, app at ${APP_BASE})`)
 
   browser = await chromium.launch({
     executablePath: '/usr/sbin/google-chrome-stable',
@@ -172,42 +279,54 @@ try {
 
   const badResponses = []
   page.on('response', (res) => {
-    if (res.status() >= 400) badResponses.push(`${res.status()} ${res.url()}`)
+    // the SW-fallback deep link and offline reloads legitimately see 4xx/5xx
+    // from the network side — only flag real in-app failures via pageerror
+    if (res.status() >= 400 && !res.url().includes(`${APP_BASE}message/`)) badResponses.push(`${res.status()} ${res.url()}`)
   })
   const pageErrors = []
   page.on('pageerror', (e) => pageErrors.push(String(e)))
 
-  // 1 — build artifacts
-  await expect('build hash stamped on the served worker', async () => {
-    const res = await fetch(`${BASE}/sw.js`)
+  // 1 — build artifacts served with the platform's SW headers
+  await expect('worker served under the app prefix with Service-Worker-Allowed + build stamp', async () => {
+    const res = await fetch(`${BASE}${APP_BASE}sw.js`)
+    if (res.headers.get('service-worker-allowed') !== APP_BASE) throw new Error('Service-Worker-Allowed missing')
     const text = await res.text()
     if (!/\/\/ build: [0-9a-f]{12}\n$/.test(text)) throw new Error('sw.js missing build stamp')
-    const manifest = await (await fetch(`${BASE}/precache-manifest.json`)).json()
+    const manifest = await (await fetch(`${BASE}${APP_BASE}precache-manifest.json`)).json()
     if (!Array.isArray(manifest.urls) || manifest.urls.length < 5) throw new Error('precache manifest too small')
+    if (manifest.urls.some((u) => !u.startsWith(APP_BASE))) throw new Error('precache manifest off-base')
   })
 
-  // 2 — login (operator JWT lane through the dumb-pipe proxy)
-  await page.goto(BASE, { waitUntil: 'load' })
-  await expect('service worker activates', async () => {
+  // 2 — dead session: the shell paints with the banner (no login gate)
+  await page.goto(`${BASE}${APP_BASE}`, { waitUntil: 'load' })
+  await expect('service worker activates with the path-scoped scope', async () => {
     await page.evaluate(() => navigator.serviceWorker.ready)
+    const scope = await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.scope))
+    if (scope !== `${BASE}${APP_BASE}`) throw new Error(`scope: ${scope}`)
   })
-  await expect('login card renders and signs in', async () => {
-    await page.waitForSelector('.login', { timeout: 15_000 })
-    await page.fill('input[autocomplete="username"]', 'operator')
-    await page.fill('input[autocomplete="current-password"]', 'secret')
-    await page.click('button:has-text("Sign in")')
-    await page.waitForSelector('.topbar', { timeout: 15_000 })
+  await expect('session-dead banner hosts the login panel (no full-screen login gate)', async () => {
+    await page.waitForSelector('[data-testid="login-panel"]', { timeout: 15_000 })
+    if (await page.$('.login-wrap')) throw new Error('legacy full-screen login gate is back')
   })
 
-  // 3 — the list
-  await expect('conversation list renders from triage', async () => {
+  // 3 — BFF sign-in through the panel
+  await expect('banner panel signs in to POST /auth/session', async () => {
+    await page.fill('#login-username', CREDENTIALS.username)
+    await page.fill('#login-password', CREDENTIALS.password)
+    await page.click('[data-testid="login-panel"] button:has-text("Sign in")')
+    await page.waitForSelector('.topbar', { timeout: 15_000 })
+    await page.waitForSelector('[data-testid="login-panel"]', { state: 'detached', timeout: 15_000 })
+  })
+
+  // 4 — the list
+  await expect('conversation list renders from the /mg entity universe', async () => {
     await page.waitForSelector('.log-row:has-text("Garden Chat")', { timeout: 15_000 })
     await page.waitForSelector('.log-row:has-text("NYJC Choir")', { timeout: 15_000 })
     const count = await page.textContent('.list-header .count')
     if (!count.includes('2 records')) throw new Error(`count line: ${count}`)
   })
 
-  // 4 — the thread
+  // 5 — the thread
   await expect('thread renders with separators, tombstone, quote, chips', async () => {
     await page.click('.log-row:has-text("Garden Chat")')
     await page.waitForSelector('.thread-title:has-text("Garden Chat")', { timeout: 15_000 })
@@ -222,16 +341,16 @@ try {
     if (!body.includes('notebook.jpg')) throw new Error('attachment chip missing')
     const header = await page.textContent('.thread-header')
     if (!header.includes('4 messages recorded')) throw new Error(`recorded count missing: ${header}`)
+    if (!(await page.url().includes('/apps/missy/log/core_c1'))) throw new Error(`url not anchored: ${page.url()}`)
   })
 
-  // 5 — the Details hideaway (on the record that carries a File). Details is
+  // 6 — the Details hideaway (on the record that carries a File). Details is
   // hover-revealed on fine pointers (handbook §1.2), so hover first — the
   // same path a real user takes.
-  await expect('message Details dialog shows inspector data', async () => {
+  await expect('message Details dialog shows inspector data from the served items lane', async () => {
     await page.hover('.msg[data-uuid="soil_m4"]')
     await page.click('.msg[data-uuid="soil_m4"] >> text=Details')
     await page.waitForSelector('.meta-dialog', { timeout: 10_000 })
-    // the inspector fetch resolves after the dialog opens — wait for its rows
     await page.waitForFunction(
       () => document.querySelector('.meta-dialog')?.textContent.includes('notebook.jpg'),
       { timeout: 10_000 },
@@ -242,7 +361,7 @@ try {
     await page.waitForSelector('.meta-dialog', { state: 'detached', timeout: 10_000 })
   })
 
-  // 6 — search → hit → message permalink
+  // 7 — search → hit → message permalink (anchored)
   await expect('search finds the message and deep-links to its thread', async () => {
     await page.click('.thread-header .back')
     await page.waitForSelector('.search-form', { timeout: 10_000 })
@@ -254,25 +373,25 @@ try {
     await page.click('.result-row')
     await page.waitForSelector('.thread-title:has-text("Garden Chat")', { timeout: 15_000 })
     if (!(await page.$('.msg.anchored'))) throw new Error('anchored message missing')
-    if (!(await page.url().includes('/message/soil_m1'))) throw new Error(`url: ${page.url()}`)
+    if (!(await page.url().includes('/apps/missy/message/soil_m1'))) throw new Error(`url: ${page.url()}`)
   })
 
-  // 7 — direct deep link to a whole record id
-  await expect('direct /message/<uuid> deep link resolves and anchors', async () => {
-    await page.goto(`${BASE}/message/soil_m4`, { waitUntil: 'load' })
+  // 8 — cold deep link: the platform 404s the extension-less path; the
+  // installed worker's navigation fallback serves the cached shell and the
+  // route resolves + anchors (artilab shape)
+  await expect('cold /apps/missy/message/<uuid> deep link resolves and anchors', async () => {
+    await page.goto(`${BASE}/apps/missy/message/soil_m4`, { waitUntil: 'load' })
     await page.waitForSelector('.thread-title:has-text("Garden Chat")', { timeout: 15_000 })
     await page.waitForSelector('.msg.anchored[data-uuid="soil_m4"]', { timeout: 15_000 })
   })
 
-  // 8 — cold offline reload: the cached shell paints (SW race), failures are
+  // 9 — cold offline reload: the cached shell paints (SW race), failures are
   // truthful error states, never a crash or a browser error page
   await context.setOffline(true)
   await settle()
   await page.reload({ waitUntil: 'load' })
   await expect('cold offline boot paints the cached shell', async () => {
     await page.waitForSelector('.topbar', { timeout: 15_000 })
-    // the thread cannot refresh offline — a truthful error state is fine, a
-    // blank pane or a crash is not
     const text = await page.textContent('body')
     if (!text.includes('missy')) throw new Error('shell missing')
   })
@@ -287,6 +406,5 @@ try {
   // expect() already logged the failure
 } finally {
   await browser?.close().catch(() => {})
-  await handle?.close().catch(() => {})
-  await new Promise((resolve) => mg.close(resolve))
+  await new Promise((resolve) => platform.close(resolve))
 }
