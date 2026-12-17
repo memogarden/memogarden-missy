@@ -296,6 +296,8 @@ button {
   grid-column: 1;
   grid-row: 3;
   min-height: 0;
+  /* grid/flex child guard: nowrap content must never blow the column out */
+  min-width: 0;
   overflow-y: auto;
 }
 
@@ -365,9 +367,13 @@ button {
     border-right: 1px solid var(--line);
   }
 
-  /* open (default or explicit): two-pane side by side */
+  /* open (default or explicit): two-pane side by side. Column direction —
+   * the header/search block stacks above the conversation list; as a row
+   * the header ate the whole minmax(300px, 400px) column and the list
+   * collapsed to a clipped ~25px strip at the column's edge. */
   .app[data-view='content']:not([data-sidebar='closed']) .pane-list {
     display: flex;
+    flex-direction: column;
   }
 
   .app[data-view='content']:not([data-sidebar='closed']) .thread-pane {

@@ -415,6 +415,10 @@ try {
     const listLeft = await page.$eval('.pane-list', (el) => el.getBoundingClientRect().left)
     const threadLeft = await page.$eval('.thread-pane', (el) => el.getBoundingClientRect().left)
     if (threadLeft <= listLeft) throw new Error(`thread not beside the list: list=${listLeft} thread=${threadLeft}`)
+    // column geometry: a row must span the list column — the squeezed-strip
+    // failure mode (the pane flexing as a row) renders ~25px-wide rows
+    const rowWidth = await page.$eval('.pane-list .log-row', (el) => el.getBoundingClientRect().width)
+    if (rowWidth < 250) throw new Error(`two-pane list row squeezed to ${Math.round(rowWidth)}px`)
     await page.click('.sidebar-toggle')
     await page.waitForSelector('.app[data-sidebar="closed"]', { timeout: 10_000 })
     const hidden = await page.$eval('.pane-list', (el) => getComputedStyle(el).display)

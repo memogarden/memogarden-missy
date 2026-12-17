@@ -64,3 +64,26 @@ describe('src/lib/base.ts — the anchor everything above derives from', () => {
     expect(APP_BASE).toBe('/apps/missy/')
   })
 })
+
+describe('src/styles.css — the desktop two-pane list column stacks (sidebar width fix)', () => {
+  const STYLES = readFileSync(path.join(WEB_DIR, 'src', 'styles.css'), 'utf8')
+
+  it('the desktop two-pane rule lays the list pane out as a column', () => {
+    // Regression: `display: flex` without `flex-direction: column` laid the
+    // header/search block and the conversation UL out as a ROW — the header
+    // ate the whole minmax(300px, 400px) column and the list collapsed to a
+    // clipped ~25px strip at the column's edge.
+    const block = STYLES.match(
+      /\.app\[data-view='content'\]:not\(\[data-sidebar='closed'\]\) \.pane-list \{[^}]*\}/,
+    )?.[0]
+    expect(block).toBeTruthy()
+    expect(block).toContain('display: flex')
+    expect(block).toContain('flex-direction: column')
+  })
+
+  it('the list pane guards against nowrap content blowing the column out', () => {
+    const block = STYLES.match(/\.pane-list \{[^}]*\}/)?.[0]
+    expect(block).toBeTruthy()
+    expect(block).toContain('min-width: 0')
+  })
+})

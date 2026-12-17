@@ -62,7 +62,7 @@
  * or manifest shape changes so installed profiles clear old caches.
  */
 const BASE = '/apps/missy/' // keep in sync with APP_BASE (src/lib/base.ts)
-const VERSION = 'v5' // v5: conversation-sidebar two-pane shell — installed profiles re-precache
+const VERSION = 'v6' // v6: sidebar column fix — desktop two-pane list stacks its header above the conversation list
 const SHELL_CACHE = `missy-shell-${VERSION}`
 const RUNTIME_CACHE = `missy-runtime-${VERSION}`
 const SHELL_URL = BASE

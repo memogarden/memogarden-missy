@@ -62,12 +62,12 @@ describe('precache-plugin helpers', () => {
   })
 })
 
-describe('public/sw.js — path-scoped offline-first machinery (v5)', () => {
+describe('public/sw.js — path-scoped offline-first machinery (v6)', () => {
   it('anchors BASE to APP_BASE — no drift between the worker and the app', () => {
     const declared = sw.match(/const BASE = '([^']+)'/)
     expect(declared).not.toBeNull()
     expect(declared?.[1]).toBe(APP_BASE)
-    expect(sw).toContain("const VERSION = 'v5'")
+    expect(sw).toContain("const VERSION = 'v6'")
     expect(sw).toContain('const SHELL_URL = BASE')
     expect(sw).toContain('missy-shell-${VERSION}')
     expect(sw).toContain('missy-runtime-${VERSION}')
