@@ -5,6 +5,7 @@ import {
   fetchCapturedCounts,
   findLogByChat,
   getMessage,
+  isSystemMessage,
   isTombstone,
   itemInspect,
   listLogs,
@@ -180,6 +181,16 @@ describe('display helpers', () => {
   it('isTombstone keys on the record kind', () => {
     expect(isTombstone(fact())).toBe(false)
     expect(isTombstone(fact({ metadata: { kind: 'tombstone' } }))).toBe(true)
+  })
+
+  it('isSystemMessage reads either the collapsed type or the parser kind (R1)', () => {
+    expect(isSystemMessage(fact())).toBe(false)
+    expect(isSystemMessage(fact({ data: { message_type: 'system', body: 'joined from the community' } }))).toBe(true)
+    expect(isSystemMessage(fact({ metadata: { kind: 'system' } }))).toBe(true)
+    // a tombstone carries message_type 'system' (importer KIND_MAP) — the
+    // helper alone flags it; tombstone-vs-system precedence lives at render
+    expect(isSystemMessage(fact({ data: { message_type: 'system' }, metadata: { kind: 'tombstone' } }))).toBe(true)
+    expect(isSystemMessage(fact({ data: { message_type: 'text' }, metadata: { kind: 'audio' } }))).toBe(false)
   })
 
   it('dayLabelOf uses sent_at only when it carries a date, else the capture date', () => {
